@@ -27,9 +27,9 @@ frotos [command] -i <input-image> [-o <output-image>] [-e <type>:<key>=<value>,.
 - `command`: Optional subcommand (`edit`, `compare`, or `hist`). Defaults to `edit`.
   - `edit`: Apply effects and write the edited image.
   - `compare`: Place the original image (left) and edited image (right) side-by-side.
-  - `hist`: Render an RGB + Luminance histogram chart (`1024x512`) of the image (after any `-e` effects).
+  - `hist`: Render an RGB histogram chart (`1024x512`) of the image (after any `-e` effects).
 - `-i <input-image>`: Path to the source image (required).
-- `-o <output-image>`: Path to the output PNG file (defaults to `output.png`).
+- `-o <output-image>`: Path to the output image file (`.png`, `.jpg`, `.webp`, `.avif`; defaults to `output.png`).
 - `-e <type>:<key>=<value>,...`: Add an effect layer. Can be passed multiple times; effects are applied in the exact order given.
 
 ```bash

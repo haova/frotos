@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { writeFile } from "node:fs/promises";
+import { extname } from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { apply } from "./engine.js";
 
@@ -68,26 +69,23 @@ function renderHistogramCanvas(image) {
     const histR = new Uint32Array(256);
     const histG = new Uint32Array(256);
     const histB = new Uint32Array(256);
-    const histL = new Uint32Array(256);
 
     const { data } = image;
     for (let i = 0; i < data.length; i += 4) {
         if (data[i + 3] === 0) continue;
-        const r = data[i];
-        const g = data[i + 1];
-        const b = data[i + 2];
-        histR[r]++;
-        histG[g]++;
-        histB[b]++;
-        histL[Math.round(0.299 * r + 0.587 * g + 0.114 * b)]++;
+        histR[data[i]]++;
+        histG[data[i + 1]]++;
+        histB[data[i + 2]]++;
     }
 
-    let maxCount = 1;
-    for (let i = 0; i < 256; i++) {
+    let maxCount = 0;
+    for (let i = 1; i < 255; i++) {
         if (histR[i] > maxCount) maxCount = histR[i];
         if (histG[i] > maxCount) maxCount = histG[i];
         if (histB[i] > maxCount) maxCount = histB[i];
-        if (histL[i] > maxCount) maxCount = histL[i];
+    }
+    if (maxCount === 0) {
+        maxCount = Math.max(1, histR[0], histR[255], histG[0], histG[255], histB[0], histB[255]);
     }
 
     const canvas = createCanvas(width, height);
@@ -123,33 +121,23 @@ function renderHistogramCanvas(image) {
         ctx.fillText(String(tick), tx, padTop + plotH + 20);
     }
 
-    const drawChannel = (hist, color, fill) => {
+    const drawLine = (hist, color) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.lineJoin = "round";
         ctx.beginPath();
-        ctx.moveTo(padX, padTop + plotH);
         for (let i = 0; i < 256; i++) {
             const x = padX + (i / 255) * plotW;
-            const y = padTop + plotH - (hist[i] / maxCount) * plotH;
-            ctx.lineTo(x, y);
+            const y = padTop + plotH - Math.min(1, hist[i] / maxCount) * plotH;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
         }
-        ctx.lineTo(padX + plotW, padTop + plotH);
-        ctx.closePath();
-        if (fill) {
-            ctx.fillStyle = color;
-            ctx.fill();
-        } else {
-            ctx.strokeStyle = color;
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
-        }
+        ctx.stroke();
     };
 
-    ctx.globalCompositeOperation = "lighter";
-    drawChannel(histR, "rgba(255, 60, 60, 0.7)", true);
-    drawChannel(histG, "rgba(60, 255, 60, 0.7)", true);
-    drawChannel(histB, "rgba(60, 120, 255, 0.7)", true);
-
-    ctx.globalCompositeOperation = "source-over";
-    drawChannel(histL, "rgba(255, 255, 255, 0.85)", false);
+    drawLine(histR, "#ff4d4d");
+    drawLine(histG, "#4dff4d");
+    drawLine(histB, "#4d88ff");
 
     return canvas;
 }
@@ -182,7 +170,16 @@ if (command === "hist") {
     }
 }
 
-const buffer = outCanvas.toBuffer("image/png");
+const MIME_BY_EXT = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".avif": "image/avif",
+};
+
+const mime = MIME_BY_EXT[extname(outputPath).toLowerCase()] ?? "image/png";
+const buffer = outCanvas.toBuffer(mime);
 await writeFile(outputPath, buffer);
 const elapsed = (performance.now() - start).toFixed(1);
 console.log(`Saved ${outputPath} (${outCanvas.width}x${outCanvas.height}) in ${elapsed}ms`);

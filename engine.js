@@ -91,9 +91,10 @@ function applyAuto(image, strength = 100) {
 
     const { width, height, data: src } = image;
     const histL = new Uint32Array(256);
-    let sumR = 0;
-    let sumG = 0;
-    let sumB = 0;
+    let wbSumR = 0;
+    let wbSumG = 0;
+    let wbSumB = 0;
+    let wbCount = 0;
     let count = 0;
 
     for (let i = 0; i < src.length; i += 4) {
@@ -101,39 +102,64 @@ function applyAuto(image, strength = 100) {
         const r = src[i];
         const g = src[i + 1];
         const b = src[i + 2];
-        sumR += r;
-        sumG += g;
-        sumB += b;
         histL[Math.round(0.299 * r + 0.587 * g + 0.114 * b)]++;
         count++;
+
+        // Skip clipped pixels for WB estimation
+        if (r > 8 && r < 247 && g > 8 && g < 247 && b > 8 && b < 247) {
+            wbSumR += r;
+            wbSumG += g;
+            wbSumB += b;
+            wbCount++;
+        }
     }
 
     if (count === 0) return image;
 
-    const avgR = sumR / count;
-    const avgG = sumG / count;
-    const avgB = sumB / count;
-    const avg = (avgR + avgG + avgB) / 3;
+    let wbR = 1;
+    let wbG = 1;
+    let wbB = 1;
+    if (wbCount > 0) {
+        const avgR = wbSumR / wbCount;
+        const avgG = wbSumG / wbCount;
+        const avgB = wbSumB / wbCount;
+        const avg = (avgR + avgG + avgB) / 3;
+        wbR = clampRange(1 + 0.6 * (avg / Math.max(1, avgR) - 1), 0.85, 1.2);
+        wbG = clampRange(1 + 0.6 * (avg / Math.max(1, avgG) - 1), 0.85, 1.2);
+        wbB = clampRange(1 + 0.6 * (avg / Math.max(1, avgB) - 1), 0.85, 1.2);
+    }
 
-    const wbR = clampRange(avg / Math.max(1, avgR), 0.75, 1.35);
-    const wbG = clampRange(avg / Math.max(1, avgG), 0.75, 1.35);
-    const wbB = clampRange(avg / Math.max(1, avgB), 0.75, 1.35);
-
-    const lowL = findPercentile(histL, count, 0.005);
-    const highL = findPercentile(histL, count, 0.995);
+    const lowL = findPercentile(histL, count, 0.001);
+    const highL = findPercentile(histL, count, 0.999);
     const midL = findPercentile(histL, count, 0.5);
-    const span = Math.max(1, highL - lowL);
+
+    const blackPt = lowL > 8 ? lowL - 4 : 0;
+    const whitePt = highL < 247 ? highL + 4 : 255;
+    const span = Math.max(1, whitePt - blackPt);
     const toneScale = 255 / span;
 
-    const midNorm = clampRange((midL - lowL) / span, 0.05, 0.95);
-    const gamma = clampRange(Math.log(0.5) / Math.log(midNorm), 0.7, 1.45);
+    const midNorm = clampRange((midL - blackPt) / span, 0.05, 0.95);
+    const rawGamma = midNorm >= 0.42 && midNorm <= 0.58 ? 1 : Math.log(0.5) / Math.log(midNorm);
+    const gamma = clampRange(rawGamma, 0.85, 1.2);
     const useGamma = Math.abs(gamma - 1) > 0.01;
+    const useDither = toneScale > 1.02 || useGamma;
 
     const data = new Uint8ClampedArray(src.length);
     for (let i = 0; i < src.length; i += 4) {
-        let r = (src[i] * wbR - lowL) * toneScale;
-        let g = (src[i + 1] * wbG - lowL) * toneScale;
-        let b = (src[i + 2] * wbB - lowL) * toneScale;
+        const sr = src[i];
+        const sg = src[i + 1];
+        const sb = src[i + 2];
+
+        // Keep highlights neutral
+        const lum = 0.299 * sr + 0.587 * sg + 0.114 * sb;
+        const hlFade = lum > 220 ? Math.max(0, 1 - (lum - 220) / 35) : 1;
+        const effR = 1 + (wbR - 1) * hlFade;
+        const effG = 1 + (wbG - 1) * hlFade;
+        const effB = 1 + (wbB - 1) * hlFade;
+
+        let r = (sr * effR - blackPt) * toneScale;
+        let g = (sg * effG - blackPt) * toneScale;
+        let b = (sb * effB - blackPt) * toneScale;
 
         if (useGamma) {
             r = 255 * Math.pow(clamp(r) / 255, gamma);
@@ -141,9 +167,16 @@ function applyAuto(image, strength = 100) {
             b = 255 * Math.pow(clamp(b) / 255, gamma);
         }
 
-        data[i] = clamp(src[i] + (clamp(r) - src[i]) * s);
-        data[i + 1] = clamp(src[i + 1] + (clamp(g) - src[i + 1]) * s);
-        data[i + 2] = clamp(src[i + 2] + (clamp(b) - src[i + 2]) * s);
+        if (useDither) {
+            const d = (((Math.sin(i * 12.9898) * 43758.5453) % 1) + 1) % 1 - 0.5;
+            r += d;
+            g += d;
+            b += d;
+        }
+
+        data[i] = clamp(sr + (clamp(r) - sr) * s);
+        data[i + 1] = clamp(sg + (clamp(g) - sg) * s);
+        data[i + 2] = clamp(sb + (clamp(b) - sb) * s);
         data[i + 3] = src[i + 3];
     }
 
