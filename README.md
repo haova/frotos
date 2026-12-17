@@ -7,7 +7,7 @@ A lightweight, composable photo processing CLI and browser app.
 Run directly without installing using `bunx`:
 
 ```bash
-bunx frotos <input-image> [output-image]
+bunx frotos -i <input-image> -o [output-image]
 ```
 
 Or install globally:
@@ -21,12 +21,23 @@ bun add -g frotos
 ## CLI Usage
 
 ```bash
-frotos <input-image> [output-image] [-e <type>:<key>=<value>,...]
+frotos [command] -i <input-image> [-o <output-image>] [-e <type>:<key>=<value>,...]
 ```
 
-- `<input-image>`: Path to the source image (required).
-- `[output-image]`: Path to the output PNG file (defaults to `output.png`).
+- `command`: Optional subcommand (`edit`, `compare`, or `histogram`). Defaults to `edit`.
+  - `edit`: Apply effects and write the edited image.
+  - `compare`: Place the original image (left) and edited image (right) side-by-side.
+  - `histogram`: Render an RGB + Luminance histogram chart (`1024x512`) of the image (after any `-e` effects).
+- `-i <input-image>`: Path to the source image (required).
+- `-o <output-image>`: Path to the output PNG file (defaults to `output.png`).
 - `-e <type>:<key>=<value>,...`: Add an effect layer. Can be passed multiple times; effects are applied in the exact order given.
+
+```bash
+frotos -i input.jpg -o out.png -e auto
+frotos edit -i input.jpg -o out.png -e crop:x=10,y=10,width=80
+frotos compare -i input.jpg -o compare.png -e auto -e adjust:con=115,temp=10
+frotos histogram -i input.jpg -o hist.png
+```
 
 ## Effects
 
@@ -69,6 +80,19 @@ Rotate the image clockwise by `angle` degrees.
 
 ```bash
 frotos input.jpg out.png -e rotate:angle=90
+```
+
+### `auto`
+
+Automatically normalize white balance, contrast range, and midtones. Useful before `adjust` to keep a consistent style across different photos.
+
+| Parameter  | Range     | Default | Description                    |
+| ---------- | --------- | ------- | ------------------------------ |
+| `strength` | `0`–`100` | `100`   | Normalization blend amount (`%`) |
+
+```bash
+frotos input.jpg out.png -e auto
+frotos input.jpg out.png -e auto:strength=70 -e adjust:con=110,temp=10
 ```
 
 ### `adjust`

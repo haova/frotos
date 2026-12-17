@@ -71,6 +71,85 @@ function clamp(v) {
     return v < 0 ? 0 : v > 255 ? 255 : v;
 }
 
+function clampRange(v, min, max) {
+    return v < min ? min : v > max ? max : v;
+}
+
+function findPercentile(hist, total, pct) {
+    const target = total * pct;
+    let acc = 0;
+    for (let i = 0; i < 256; i++) {
+        acc += hist[i];
+        if (acc >= target) return i;
+    }
+    return 255;
+}
+
+function applyAuto(image, strength = 100) {
+    const s = clampRange(strength, 0, 100) / 100;
+    if (s === 0) return image;
+
+    const { width, height, data: src } = image;
+    const histL = new Uint32Array(256);
+    let sumR = 0;
+    let sumG = 0;
+    let sumB = 0;
+    let count = 0;
+
+    for (let i = 0; i < src.length; i += 4) {
+        if (src[i + 3] === 0) continue;
+        const r = src[i];
+        const g = src[i + 1];
+        const b = src[i + 2];
+        sumR += r;
+        sumG += g;
+        sumB += b;
+        histL[Math.round(0.299 * r + 0.587 * g + 0.114 * b)]++;
+        count++;
+    }
+
+    if (count === 0) return image;
+
+    const avgR = sumR / count;
+    const avgG = sumG / count;
+    const avgB = sumB / count;
+    const avg = (avgR + avgG + avgB) / 3;
+
+    const wbR = clampRange(avg / Math.max(1, avgR), 0.75, 1.35);
+    const wbG = clampRange(avg / Math.max(1, avgG), 0.75, 1.35);
+    const wbB = clampRange(avg / Math.max(1, avgB), 0.75, 1.35);
+
+    const lowL = findPercentile(histL, count, 0.005);
+    const highL = findPercentile(histL, count, 0.995);
+    const midL = findPercentile(histL, count, 0.5);
+    const span = Math.max(1, highL - lowL);
+    const toneScale = 255 / span;
+
+    const midNorm = clampRange((midL - lowL) / span, 0.05, 0.95);
+    const gamma = clampRange(Math.log(0.5) / Math.log(midNorm), 0.7, 1.45);
+    const useGamma = Math.abs(gamma - 1) > 0.01;
+
+    const data = new Uint8ClampedArray(src.length);
+    for (let i = 0; i < src.length; i += 4) {
+        let r = (src[i] * wbR - lowL) * toneScale;
+        let g = (src[i + 1] * wbG - lowL) * toneScale;
+        let b = (src[i + 2] * wbB - lowL) * toneScale;
+
+        if (useGamma) {
+            r = 255 * Math.pow(clamp(r) / 255, gamma);
+            g = 255 * Math.pow(clamp(g) / 255, gamma);
+            b = 255 * Math.pow(clamp(b) / 255, gamma);
+        }
+
+        data[i] = clamp(src[i] + (clamp(r) - src[i]) * s);
+        data[i + 1] = clamp(src[i + 1] + (clamp(g) - src[i + 1]) * s);
+        data[i + 2] = clamp(src[i + 2] + (clamp(b) - src[i + 2]) * s);
+        data[i + 3] = src[i + 3];
+    }
+
+    return { width, height, data };
+}
+
 function applyAdjust(
     image,
     exp = 100,
@@ -228,6 +307,9 @@ export function apply(image, effects = []) {
                 break;
             case "rotate":
                 current = applyRotate(current, effect.angle);
+                break;
+            case "auto":
+                current = applyAuto(current, effect.strength);
                 break;
             case "adjust":
                 current = applyAdjust(
