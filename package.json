@@ -3,6 +3,10 @@
   "version": "1.0.1",
   "description": "A lightweight, composable photo processing CLI and browser app.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/haova/frotos"
+  },
   "type": "module",
   "bin": {
     "frotos": "./cli.js"
