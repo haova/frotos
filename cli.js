@@ -7,7 +7,7 @@ const args = process.argv.slice(2);
 let command = "edit";
 let startIdx = 0;
 
-if (args[0] === "edit" || args[0] === "compare" || args[0] === "histogram") {
+if (args[0] === "edit" || args[0] === "compare" || args[0] === "hist") {
     command = args[0];
     startIdx = 1;
 }
@@ -52,7 +52,7 @@ inputPath = inputPath ?? positional[0];
 outputPath = outputPath ?? positional[1] ?? "output.png";
 
 if (!inputPath) {
-    console.error("Usage: frotos [edit|compare|histogram] -i <input-image> [-o <output-image>] [-e <type>:<k>=<v>,...]");
+    console.error("Usage: frotos [edit|compare|hist] -i <input-image> [-o <output-image>] [-e <type>:<k>=<v>,...]");
     process.exit(1);
 }
 
@@ -164,7 +164,7 @@ const image = srcCtx.getImageData(0, 0, img.width, img.height);
 const result = apply({ width: image.width, height: image.height, data: image.data }, effects);
 
 let outCanvas;
-if (command === "histogram") {
+if (command === "hist") {
     outCanvas = renderHistogramCanvas(result);
 } else {
     const resCanvas = createCanvas(result.width, result.height);

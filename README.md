@@ -24,10 +24,10 @@ bun add -g frotos
 frotos [command] -i <input-image> [-o <output-image>] [-e <type>:<key>=<value>,...]
 ```
 
-- `command`: Optional subcommand (`edit`, `compare`, or `histogram`). Defaults to `edit`.
+- `command`: Optional subcommand (`edit`, `compare`, or `hist`). Defaults to `edit`.
   - `edit`: Apply effects and write the edited image.
   - `compare`: Place the original image (left) and edited image (right) side-by-side.
-  - `histogram`: Render an RGB + Luminance histogram chart (`1024x512`) of the image (after any `-e` effects).
+  - `hist`: Render an RGB + Luminance histogram chart (`1024x512`) of the image (after any `-e` effects).
 - `-i <input-image>`: Path to the source image (required).
 - `-o <output-image>`: Path to the output PNG file (defaults to `output.png`).
 - `-e <type>:<key>=<value>,...`: Add an effect layer. Can be passed multiple times; effects are applied in the exact order given.
@@ -36,7 +36,7 @@ frotos [command] -i <input-image> [-o <output-image>] [-e <type>:<key>=<value>,.
 frotos -i input.jpg -o out.png -e auto
 frotos edit -i input.jpg -o out.png -e crop:x=10,y=10,width=80
 frotos compare -i input.jpg -o compare.png -e auto -e adjust:con=115,temp=10
-frotos histogram -i input.jpg -o hist.png
+frotos hist -i input.jpg -o hist.png
 ```
 
 ## Effects
