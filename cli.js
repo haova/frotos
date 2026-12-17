@@ -57,12 +57,10 @@ if (!inputPath) {
     process.exit(1);
 }
 
-function renderHistogramCanvas(image) {
-    const width = 1024;
-    const height = 512;
-    const padX = 32;
-    const padTop = 24;
-    const padBottom = 36;
+function renderHistogramCanvas(image, width = 1024, height = 512, compact = false) {
+    const padX = compact ? 6 : 32;
+    const padTop = compact ? 6 : 24;
+    const padBottom = compact ? 6 : 36;
     const plotW = width - padX * 2;
     const plotH = height - padTop - padBottom;
 
@@ -91,11 +89,11 @@ function renderHistogramCanvas(image) {
     const canvas = createCanvas(width, height);
     const ctx = canvas.getContext("2d");
 
-    ctx.fillStyle = "#141414";
+    ctx.fillStyle = compact ? "rgba(20, 20, 20, 0.78)" : "#141414";
     ctx.fillRect(0, 0, width, height);
 
     // Grid & frame
-    ctx.strokeStyle = "#262626";
+    ctx.strokeStyle = compact ? "rgba(255, 255, 255, 0.1)" : "#262626";
     ctx.lineWidth = 1;
     for (let i = 1; i < 4; i++) {
         const gx = padX + (plotW * i) / 4;
@@ -109,21 +107,22 @@ function renderHistogramCanvas(image) {
         ctx.lineTo(padX + plotW, gy);
         ctx.stroke();
     }
-    ctx.strokeStyle = "#333333";
+    ctx.strokeStyle = compact ? "rgba(255, 255, 255, 0.25)" : "#333333";
     ctx.strokeRect(padX, padTop, plotW, plotH);
 
-    // X-axis ticks
-    ctx.fillStyle = "#888888";
-    ctx.font = "12px sans-serif";
-    ctx.textAlign = "center";
-    for (const tick of [0, 64, 128, 192, 255]) {
-        const tx = padX + (tick / 255) * plotW;
-        ctx.fillText(String(tick), tx, padTop + plotH + 20);
+    if (!compact) {
+        ctx.fillStyle = "#888888";
+        ctx.font = "12px sans-serif";
+        ctx.textAlign = "center";
+        for (const tick of [0, 64, 128, 192, 255]) {
+            const tx = padX + (tick / 255) * plotW;
+            ctx.fillText(String(tick), tx, padTop + plotH + 20);
+        }
     }
 
     const drawLine = (hist, color) => {
         ctx.strokeStyle = color;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = compact ? 1.25 : 2;
         ctx.lineJoin = "round";
         ctx.beginPath();
         for (let i = 0; i < 256; i++) {
@@ -149,25 +148,46 @@ srcCtx.drawImage(img, 0, 0);
 
 const start = performance.now();
 const image = srcCtx.getImageData(0, 0, img.width, img.height);
-const result = apply({ width: image.width, height: image.height, data: image.data }, effects);
+function imageToCanvas(imageData) {
+    const canvas = createCanvas(imageData.width, imageData.height);
+    const ctx = canvas.getContext("2d");
+    const out = ctx.createImageData(imageData.width, imageData.height);
+    out.data.set(imageData.data);
+    ctx.putImageData(out, 0, 0);
+    return canvas;
+}
+
+const rawInput = { width: image.width, height: image.height, data: image.data };
+const result = apply(rawInput, effects);
 
 let outCanvas;
 if (command === "hist") {
     outCanvas = renderHistogramCanvas(result);
-} else {
-    const resCanvas = createCanvas(result.width, result.height);
-    const resCtx = resCanvas.getContext("2d");
-    const outImage = resCtx.createImageData(result.width, result.height);
-    outImage.data.set(result.data);
-    resCtx.putImageData(outImage, 0, 0);
+} else if (command === "compare") {
+    const geoEffects = effects.filter((e) => e.type === "crop" || e.type === "rotate" || e.type === "scale");
+    const before = geoEffects.length > 0 ? apply(rawInput, geoEffects) : rawInput;
+    const beforeCanvas = imageToCanvas(before);
+    const afterCanvas = imageToCanvas(result);
 
-    outCanvas = resCanvas;
-    if (command === "compare") {
-        outCanvas = createCanvas(img.width + result.width, Math.max(img.height, result.height));
-        const outCtx = outCanvas.getContext("2d");
-        outCtx.drawImage(srcCanvas, 0, 0);
-        outCtx.drawImage(resCanvas, img.width, 0);
-    }
+    outCanvas = createCanvas(before.width + result.width, Math.max(before.height, result.height));
+    const outCtx = outCanvas.getContext("2d");
+    outCtx.drawImage(beforeCanvas, 0, 0);
+    outCtx.drawImage(afterCanvas, before.width, 0);
+
+    const drawHistOverlay = (imgData, offsetX) => {
+        const margin = Math.max(6, Math.round(Math.min(imgData.width, imgData.height) * 0.02));
+        const histW = Math.min(320, imgData.width - margin * 2, Math.max(80, Math.round(imgData.width * 0.28)));
+        const histH = Math.min(160, imgData.height - margin * 2, Math.max(40, Math.round(histW * 0.5)));
+        if (histW >= 32 && histH >= 16) {
+            const histCanvas = renderHistogramCanvas(imgData, histW, histH, true);
+            outCtx.drawImage(histCanvas, offsetX + imgData.width - histW - margin, imgData.height - histH - margin);
+        }
+    };
+
+    drawHistOverlay(before, 0);
+    drawHistOverlay(result, before.width);
+} else {
+    outCanvas = imageToCanvas(result);
 }
 
 const MIME_BY_EXT = {

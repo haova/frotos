@@ -26,7 +26,7 @@ frotos [command] -i <input-image> [-o <output-image>] [-e <type>:<key>=<value>,.
 
 - `command`: Optional subcommand (`edit`, `compare`, or `hist`). Defaults to `edit`.
   - `edit`: Apply effects and write the edited image.
-  - `compare`: Place the original image (left) and edited image (right) side-by-side.
+  - `compare`: Place the original image (left, with any `crop`/`rotate`/`scale` applied) and edited image (right) side-by-side.
   - `hist`: Render an RGB histogram chart (`1024x512`) of the image (after any `-e` effects).
 - `-i <input-image>`: Path to the source image (required).
 - `-o <output-image>`: Path to the output image file (`.png`, `.jpg`, `.webp`, `.avif`; defaults to `output.png`).
@@ -93,6 +93,32 @@ Automatically normalize white balance, contrast range, and midtones. Useful befo
 ```bash
 frotos input.jpg out.png -e auto
 frotos input.jpg out.png -e auto:strength=70 -e adjust:con=110,temp=10
+```
+
+### `blur`
+
+Apply a smooth box blur to the image.
+
+| Parameter | Default | Description             |
+| --------- | ------- | ----------------------- |
+| `radius`  | `5`     | Blur radius in pixels   |
+
+```bash
+frotos -i input.jpg -o out.png -e blur
+frotos -i input.jpg -o out.png -e blur:radius=12
+```
+
+### `detail`
+
+Adjust local surface texture and midtone clarity.
+
+| Parameter | Range        | Default | Description                     |
+| --------- | ------------ | ------- | ------------------------------- |
+| `tex`     | `-100`–`100` | `0`     | Texture (fine local detail)     |
+| `clar`    | `-100`–`100` | `0`     | Clarity (midtone local contrast)|
+
+```bash
+frotos -i input.jpg -o out.png -e detail:tex=20,clar=15
 ```
 
 ### `adjust`
