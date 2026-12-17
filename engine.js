@@ -1,0 +1,258 @@
+function parseRatio(ratio) {
+    if (typeof ratio === "number") return ratio;
+    if (typeof ratio === "string") {
+        const parts = ratio.split(/[:/]/);
+        if (parts.length === 2) {
+            const w = Number(parts[0]);
+            const h = Number(parts[1]);
+            if (w > 0 && h > 0) return w / h;
+        }
+        const num = Number(ratio);
+        return Number.isNaN(num) ? 0 : num;
+    }
+    return 0;
+}
+
+function applyCrop(image, x = 0, y = 0, width = 100, height = 100, ratio) {
+    const { width: srcW, height: srcH, data: src } = image;
+    const sx = Math.max(0, Math.round((x / 100) * srcW));
+    const sy = Math.max(0, Math.round((y / 100) * srcH));
+    const maxW = srcW - sx;
+    const maxH = srcH - sy;
+
+    let sw = Math.max(1, Math.min(maxW, Math.round((width / 100) * srcW)));
+    let sh = Math.max(1, Math.min(maxH, Math.round((height / 100) * srcH)));
+
+    const r = parseRatio(ratio);
+    if (r > 0) {
+        sh = Math.round(sw / r);
+        if (sh > maxH) {
+            sh = maxH;
+            sw = Math.round(sh * r);
+        }
+        sw = Math.max(1, Math.min(maxW, sw));
+        sh = Math.max(1, Math.min(maxH, sh));
+    }
+
+    const data = new Uint8ClampedArray(sw * sh * 4);
+    for (let row = 0; row < sh; row++) {
+        const srcStart = ((sy + row) * srcW + sx) * 4;
+        const dstStart = row * sw * 4;
+        data.set(src.subarray(srcStart, srcStart + sw * 4), dstStart);
+    }
+    return { width: sw, height: sh, data };
+}
+
+function applyScale(image, value = 100) {
+    const factor = value / 100;
+    if (factor === 1) return image;
+
+    const { width: srcW, height: srcH, data: src } = image;
+    const dstW = Math.max(1, Math.round(srcW * factor));
+    const dstH = Math.max(1, Math.round(srcH * factor));
+    const data = new Uint8ClampedArray(dstW * dstH * 4);
+
+    for (let y = 0; y < dstH; y++) {
+        const sy = Math.min(srcH - 1, Math.floor(y / factor));
+        for (let x = 0; x < dstW; x++) {
+            const sx = Math.min(srcW - 1, Math.floor(x / factor));
+            const si = (sy * srcW + sx) * 4;
+            const di = (y * dstW + x) * 4;
+            data[di] = src[si];
+            data[di + 1] = src[si + 1];
+            data[di + 2] = src[si + 2];
+            data[di + 3] = src[si + 3];
+        }
+    }
+    return { width: dstW, height: dstH, data };
+}
+
+function clamp(v) {
+    return v < 0 ? 0 : v > 255 ? 255 : v;
+}
+
+function applyAdjust(
+    image,
+    exp = 100,
+    con = 100,
+    sat = 100,
+    temp = 0,
+    tint = 0,
+    hl = 0,
+    sh = 0,
+    wh = 0,
+    bl = 0,
+    vib = 0
+) {
+    const { width, height, data: src } = image;
+    const data = new Uint8ClampedArray(src.length);
+
+    const expF = exp / 100;
+    const conF = con / 100;
+    const satF = sat / 100;
+
+    for (let i = 0; i < src.length; i += 4) {
+        // 1. White Balance (Temperature & Tint)
+        let r = src[i] + temp * 0.5;
+        let g = src[i + 1] + tint * 0.5;
+        let b = src[i + 2] - temp * 0.5;
+
+        // 2. Exposure (linear)
+        r *= expF;
+        g *= expF;
+        b *= expF;
+
+        // 3. Contrast (tone)
+        r = (r - 128) * conF + 128;
+        g = (g - 128) * conF + 128;
+        b = (b - 128) * conF + 128;
+
+        // 4. Highlights, Shadows, Whites, Blacks
+        const lum = Math.max(0, Math.min(1, (0.299 * r + 0.587 * g + 0.114 * b) / 255));
+        const hlD = hl * 0.6 * (lum * lum);
+        const shD = sh * 0.6 * ((1 - lum) * (1 - lum));
+        const wbD = wh * 0.4 * lum + bl * 0.4 * (1 - lum);
+        const toneDelta = hlD + shD + wbD;
+        r += toneDelta;
+        g += toneDelta;
+        b += toneDelta;
+
+        // 5. Vibrance
+        if (vib !== 0) {
+            const maxC = Math.max(r, g, b);
+            const minC = Math.min(r, g, b);
+            const satLevel = Math.max(0, Math.min(1, (maxC - minC) / 255));
+            const vibF = 1 + (vib / 100) * (1 - satLevel);
+            const vGray = 0.299 * r + 0.587 * g + 0.114 * b;
+            r = vGray + (r - vGray) * vibF;
+            g = vGray + (g - vGray) * vibF;
+            b = vGray + (b - vGray) * vibF;
+        }
+
+        // 6. Saturation
+        const gray = 0.299 * r + 0.587 * g + 0.114 * b;
+        r = gray + (r - gray) * satF;
+        g = gray + (g - gray) * satF;
+        b = gray + (b - gray) * satF;
+
+        // 7. Clamp to 8-bit at the end
+        data[i] = clamp(r);
+        data[i + 1] = clamp(g);
+        data[i + 2] = clamp(b);
+        data[i + 3] = src[i + 3];
+    }
+
+    return { width, height, data };
+}
+
+function applyRotate(image, angle = 0) {
+    const deg = ((angle % 360) + 360) % 360;
+    if (deg === 0) return image;
+
+    const { width: srcW, height: srcH, data: src } = image;
+
+    if (deg === 90 || deg === 270) {
+        const dstW = srcH;
+        const dstH = srcW;
+        const data = new Uint8ClampedArray(dstW * dstH * 4);
+        for (let y = 0; y < srcH; y++) {
+            for (let x = 0; x < srcW; x++) {
+                const si = (y * srcW + x) * 4;
+                const dx = deg === 90 ? srcH - 1 - y : y;
+                const dy = deg === 90 ? x : srcW - 1 - x;
+                const di = (dy * dstW + dx) * 4;
+                data[di] = src[si];
+                data[di + 1] = src[si + 1];
+                data[di + 2] = src[si + 2];
+                data[di + 3] = src[si + 3];
+            }
+        }
+        return { width: dstW, height: dstH, data };
+    }
+
+    if (deg === 180) {
+        const data = new Uint8ClampedArray(src.length);
+        for (let y = 0; y < srcH; y++) {
+            for (let x = 0; x < srcW; x++) {
+                const si = (y * srcW + x) * 4;
+                const di = ((srcH - 1 - y) * srcW + (srcW - 1 - x)) * 4;
+                data[di] = src[si];
+                data[di + 1] = src[si + 1];
+                data[di + 2] = src[si + 2];
+                data[di + 3] = src[si + 3];
+            }
+        }
+        return { width: srcW, height: srcH, data };
+    }
+
+    const rad = (deg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const dstW = Math.max(1, Math.round(Math.abs(srcW * cos) + Math.abs(srcH * sin)));
+    const dstH = Math.max(1, Math.round(Math.abs(srcW * sin) + Math.abs(srcH * cos)));
+    const data = new Uint8ClampedArray(dstW * dstH * 4);
+
+    const cx = srcW / 2;
+    const cy = srcH / 2;
+    const dcx = dstW / 2;
+    const dcy = dstH / 2;
+
+    for (let y = 0; y < dstH; y++) {
+        for (let x = 0; x < dstW; x++) {
+            const dx = x - dcx;
+            const dy = y - dcy;
+            const sx = Math.round(dx * cos + dy * sin + cx);
+            const sy = Math.round(-dx * sin + dy * cos + cy);
+            if (sx >= 0 && sx < srcW && sy >= 0 && sy < srcH) {
+                const si = (sy * srcW + sx) * 4;
+                const di = (y * dstW + x) * 4;
+                data[di] = src[si];
+                data[di + 1] = src[si + 1];
+                data[di + 2] = src[si + 2];
+                data[di + 3] = src[si + 3];
+            }
+        }
+    }
+    return { width: dstW, height: dstH, data };
+}
+
+export function apply(image, effects = []) {
+    let current = image;
+    for (const effect of effects) {
+        switch (effect.type) {
+            case "crop":
+                current = applyCrop(current, effect.x, effect.y, effect.width, effect.height, effect.ratio);
+                break;
+            case "scale":
+                current = applyScale(current, effect.value);
+                break;
+            case "rotate":
+                current = applyRotate(current, effect.angle);
+                break;
+            case "adjust":
+                current = applyAdjust(
+                    current,
+                    effect.exp,
+                    effect.con,
+                    effect.sat,
+                    effect.temp,
+                    effect.tint,
+                    effect.hl,
+                    effect.sh,
+                    effect.wh,
+                    effect.bl,
+                    effect.vib
+                );
+                break;
+        }
+    }
+    return current;
+}
+
+if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope) {
+    self.onmessage = (e) => {
+        const { image, effects } = e.data;
+        const result = apply(image, effects);
+        self.postMessage(result, [result.data.buffer]);
+    };
+}

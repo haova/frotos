@@ -1,0 +1,103 @@
+# frotos
+
+A lightweight, composable photo processing CLI and browser app.
+
+## Installation
+
+Run directly without installing using `bunx`:
+
+```bash
+bunx frotos <input-image> [output-image]
+```
+
+Or install globally:
+
+```bash
+npm install -g frotos
+# or
+bun add -g frotos
+```
+
+## CLI Usage
+
+```bash
+frotos <input-image> [output-image] [-e <type>:<key>=<value>,...]
+```
+
+- `<input-image>`: Path to the source image (required).
+- `[output-image]`: Path to the output PNG file (defaults to `output.png`).
+- `-e <type>:<key>=<value>,...`: Add an effect layer. Can be passed multiple times; effects are applied in the exact order given.
+
+## Effects
+
+### `crop`
+
+Crop a region of the image.
+
+| Parameter | Default | Description                                                               |
+| --------- | ------- | ------------------------------------------------------------------------- |
+| `x`       | `0`     | Left offset in percent (`0`–`100`)                                        |
+| `y`       | `0`     | Top offset in percent (`0`–`100`)                                         |
+| `width`   | `100`   | Crop width in percent (`0`–`100`)                                         |
+| `height`  | `100`   | Crop height in percent (`0`–`100`)                                        |
+| `ratio`   | —       | Aspect ratio (`16/9`, `16:9`, or `1.6`). Overrides `height` based on `width`. |
+
+```bash
+frotos input.jpg out.png -e crop:x=10,y=10,width=80,height=80
+frotos input.jpg out.png -e crop:x=1,y=1,ratio=16/9
+```
+
+### `scale`
+
+Resize the image by percentage.
+
+| Parameter | Default | Description                                                     |
+| --------- | ------- | --------------------------------------------------------------- |
+| `value`   | `100`   | Scale percentage (e.g. `50` = half size, `200` = double size)   |
+
+```bash
+frotos input.jpg out.png -e scale:value=50
+```
+
+### `rotate`
+
+Rotate the image clockwise by `angle` degrees.
+
+| Parameter | Default | Description                                                     |
+| --------- | ------- | --------------------------------------------------------------- |
+| `angle`   | `0`     | Rotation angle in degrees (e.g. `90`, `180`, `270`, `-90`, `45`) |
+
+```bash
+frotos input.jpg out.png -e rotate:angle=90
+```
+
+### `adjust`
+
+Apply color and tone adjustments in a single floating-point pass.
+
+| Parameter | Range        | Default | Description        |
+| --------- | ------------ | ------- | ------------------ |
+| `exp`     | `0`–`200`    | `100`   | Exposure (`%`)     |
+| `con`     | `0`–`200`    | `100`   | Contrast (`%`)     |
+| `sat`     | `0`–`200`    | `100`   | Saturation (`%`)   |
+| `temp`    | `-100`–`100` | `0`     | Temperature (`%`)  |
+| `tint`    | `-100`–`100` | `0`     | Tint (`%`)         |
+| `hl`      | `-100`–`100` | `0`     | Highlights (`%`)   |
+| `sh`      | `-100`–`100` | `0`     | Shadows (`%`)      |
+| `wh`      | `-100`–`100` | `0`     | Whites (`%`)       |
+| `bl`      | `-100`–`100` | `0`     | Blacks (`%`)       |
+| `vib`     | `-100`–`100` | `0`     | Vibrance (`%`)     |
+
+```bash
+frotos input.jpg out.png -e adjust:exp=110,con=115,sat=120,temp=15
+```
+
+## Chaining Multiple Effects
+
+```bash
+frotos input.jpg out.png \
+  -e crop:x=10,y=10,ratio=16/9 \
+  -e rotate:angle=90 \
+  -e adjust:exp=105,con=110,vib=20 \
+  -e scale:value=50
+```
