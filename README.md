@@ -1,6 +1,6 @@
 # frotos
 
-A lightweight, composable photo processing CLI and browser app.
+A lightweight, composable photo processing engine and CLI built with pure JavaScript, running natively in browsers or any JS-compatible runtime.
 
 ## Installation
 
@@ -47,11 +47,11 @@ Crop a region of the image.
 
 | Parameter | Default | Description                                                               |
 | --------- | ------- | ------------------------------------------------------------------------- |
-| `x`       | `0`     | Left offset in percent (`0`–`100`)                                        |
-| `y`       | `0`     | Top offset in percent (`0`–`100`)                                         |
-| `width`   | `100`   | Crop width in percent (`0`–`100`)                                         |
-| `height`  | `100`   | Crop height in percent (`0`–`100`)                                        |
-| `ratio`   | —       | Aspect ratio (`16/9`, `16:9`, or `1.6`). Overrides `height` based on `width`. |
+| `x`       | `0`     | Left offset in percent (`0`-`100`)                                        |
+| `y`       | `0`     | Top offset in percent (`0`-`100`)                                         |
+| `width`   | `100`   | Crop width in percent (`0`-`100`)                                         |
+| `height`  | `100`   | Crop height in percent (`0`-`100`)                                        |
+| `ratio`   | -       | Aspect ratio (`16/9`, `16:9`, or `1.6`). Overrides `height` based on `width`. |
 
 ```bash
 frotos input.jpg out.png -e crop:x=10,y=10,width=80,height=80
@@ -88,7 +88,7 @@ Automatically normalize white balance, contrast range, and midtones. Useful befo
 
 | Parameter  | Range     | Default | Description                    |
 | ---------- | --------- | ------- | ------------------------------ |
-| `strength` | `0`–`100` | `100`   | Normalization blend amount (`%`) |
+| `strength` | `0`-`100` | `100`   | Normalization blend amount (`%`) |
 
 ```bash
 frotos input.jpg out.png -e auto
@@ -114,8 +114,8 @@ Adjust local surface texture and midtone clarity.
 
 | Parameter | Range        | Default | Description                     |
 | --------- | ------------ | ------- | ------------------------------- |
-| `tex`     | `-100`–`100` | `0`     | Texture (fine local detail)     |
-| `clar`    | `-100`–`100` | `0`     | Clarity (midtone local contrast)|
+| `tex`     | `-100`-`100` | `0`     | Texture (fine local detail)     |
+| `clar`    | `-100`-`100` | `0`     | Clarity (midtone local contrast)|
 
 ```bash
 frotos -i input.jpg -o out.png -e detail:tex=20,clar=15
@@ -127,16 +127,16 @@ Apply color and tone adjustments in a single floating-point pass.
 
 | Parameter | Range        | Default | Description        |
 | --------- | ------------ | ------- | ------------------ |
-| `exp`     | `0`–`200`    | `100`   | Exposure (`%`)     |
-| `con`     | `0`–`200`    | `100`   | Contrast (`%`)     |
-| `sat`     | `0`–`200`    | `100`   | Saturation (`%`)   |
-| `temp`    | `-100`–`100` | `0`     | Temperature (`%`)  |
-| `tint`    | `-100`–`100` | `0`     | Tint (`%`)         |
-| `hl`      | `-100`–`100` | `0`     | Highlights (`%`)   |
-| `sh`      | `-100`–`100` | `0`     | Shadows (`%`)      |
-| `wh`      | `-100`–`100` | `0`     | Whites (`%`)       |
-| `bl`      | `-100`–`100` | `0`     | Blacks (`%`)       |
-| `vib`     | `-100`–`100` | `0`     | Vibrance (`%`)     |
+| `exp`     | `0`-`200`    | `100`   | Exposure (`%`)     |
+| `con`     | `0`-`200`    | `100`   | Contrast (`%`)     |
+| `sat`     | `0`-`200`    | `100`   | Saturation (`%`)   |
+| `temp`    | `-100`-`100` | `0`     | Temperature (`%`)  |
+| `tint`    | `-100`-`100` | `0`     | Tint (`%`)         |
+| `hl`      | `-100`-`100` | `0`     | Highlights (`%`)   |
+| `sh`      | `-100`-`100` | `0`     | Shadows (`%`)      |
+| `wh`      | `-100`-`100` | `0`     | Whites (`%`)       |
+| `bl`      | `-100`-`100` | `0`     | Blacks (`%`)       |
+| `vib`     | `-100`-`100` | `0`     | Vibrance (`%`)     |
 
 ```bash
 frotos input.jpg out.png -e adjust:exp=110,con=115,sat=120,temp=15

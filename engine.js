@@ -456,7 +456,11 @@ export function apply(image, effects = []) {
     return current;
 }
 
-if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope) {
+const isWorker =
+    (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope) ||
+    (typeof Bun !== "undefined" && !Bun.isMainThread);
+
+if (isWorker) {
     self.onmessage = (e) => {
         const { image, effects } = e.data;
         const result = apply(image, effects);

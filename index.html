@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>frotos</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css" />
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="topbar">
+        <button id="open-btn" class="icon-btn" type="button" title="Open">
+            <i class="ti ti-folder-open"></i>
+        </button>
+        <button id="export-btn" class="icon-btn" type="button" title="Export" disabled>
+            <i class="ti ti-download"></i>
+        </button>
+        <span class="topbar-divider" aria-hidden="true"></span>
+        <button id="crop-btn" class="icon-btn" type="button" title="Crop" data-effect="crop">
+            <i class="ti ti-crop"></i>
+        </button>
+        <button id="scale-btn" class="icon-btn" type="button" title="Scale" data-effect="scale">
+            <i class="ti ti-resize"></i>
+        </button>
+        <button id="rotate-btn" class="icon-btn" type="button" title="Rotate" data-effect="rotate">
+            <i class="ti ti-rotate-clockwise"></i>
+        </button>
+        <button id="auto-btn" class="icon-btn" type="button" title="Auto" data-effect="auto">
+            <i class="ti ti-wand"></i>
+        </button>
+        <button id="adjust-btn" class="icon-btn" type="button" title="Adjust" data-effect="adjust">
+            <i class="ti ti-adjustments"></i>
+        </button>
+        <button id="detail-btn" class="icon-btn" type="button" title="Detail" data-effect="detail">
+            <i class="ti ti-texture"></i>
+        </button>
+        <button id="blur-btn" class="icon-btn" type="button" title="Blur" data-effect="blur">
+            <i class="ti ti-blur"></i>
+        </button>
+    </div>
+
+    <div class="content-row">
+        <main class="main-area">No image selected</main>
+        <aside class="sidebar">Effects &amp; Info</aside>
+    </div>
+
+    <section class="wide-section">No photos loaded</section>
+
+    <script type="module" src="main.js"></script>
+</body>
+</html>

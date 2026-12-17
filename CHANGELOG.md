@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3
+
+- Added `blur` and `detail` (`tex`, `clar`) effects.
+- Updated `compare` to apply geometry transforms to the original image and overlay compact RGB histograms.
+- Updated the browser app to run all effects via Web Worker with `engine.js`, layered editing, live histogram, and `rulable` theme tokens.
+
 ## 1.0.2
 
 - Added `auto` normalization effect.

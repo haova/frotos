@@ -1,6 +1,6 @@
 {
   "name": "frotos",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "A lightweight, composable photo processing CLI and browser app.",
   "license": "MIT",
   "repository": {
