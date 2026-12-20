@@ -397,6 +397,19 @@ describe("auto effect", () => {
         const badOut = apply(src, [{ type: "auto", strength: "abc" }]);
         assert.deepEqual(Array.from(badOut.data), Array.from(defOut.data));
     });
+
+    it("keeps near-neutral areas balanced when a red background dominates the frame", () => {
+        const src = makeImage(100, 100, (x, y) => {
+            if (y >= 70) return [225, 210, 214, 255];
+            return [110, 45, 55, 255];
+        });
+        const out = apply(src, [{ type: "auto", strength: 100 }]);
+        const p = pixelAt(out, 50, 85);
+        assert.ok(
+            Math.abs(p[1] - p[0]) < 12 && Math.abs(p[2] - p[0]) < 12,
+            `expected neutral pixel without green/cyan cast, got ${p}`
+        );
+    });
 });
 
 describe("blur effect", () => {

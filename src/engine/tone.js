@@ -6,9 +6,13 @@ export function applyAuto(image, strength = 100) {
 
     const { width, height, data: src } = image;
     const histL = new Uint32Array(256);
-    let wbSumR = 0;
-    let wbSumG = 0;
-    let wbSumB = 0;
+    let sogR = 0;
+    let sogG = 0;
+    let sogB = 0;
+    let neuR = 0;
+    let neuG = 0;
+    let neuB = 0;
+    let neuCount = 0;
     let wbCount = 0;
     let count = 0;
 
@@ -19,12 +23,26 @@ export function applyAuto(image, strength = 100) {
         const b = src[i + 2];
         count++;
 
-        // Skip clipped pixels for WB estimation
         if (r > 8 && r < 247 && g > 8 && g < 247 && b > 8 && b < 247) {
-            wbSumR += r;
-            wbSumG += g;
-            wbSumB += b;
+            const rn = r / 255;
+            const gn = g / 255;
+            const bn = b / 255;
+            const r2 = rn * rn;
+            const g2 = gn * gn;
+            const b2 = bn * bn;
+            sogR += r2 * r2 * r2;
+            sogG += g2 * g2 * g2;
+            sogB += b2 * b2 * b2;
             wbCount++;
+
+            const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+            const minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
+            if (maxC - minC < 0.2 * maxC && maxC > 35 && maxC < 245) {
+                neuR += r;
+                neuG += g;
+                neuB += b;
+                neuCount++;
+            }
         }
     }
 
@@ -34,13 +52,23 @@ export function applyAuto(image, strength = 100) {
     let wbG = 1;
     let wbB = 1;
     if (wbCount > 0) {
-        const avgR = wbSumR / wbCount;
-        const avgG = wbSumG / wbCount;
-        const avgB = wbSumB / wbCount;
-        const avg = (avgR + avgG + avgB) / 3;
-        wbR = clampRange(1 + 0.75 * (avg / Math.max(1, avgR) - 1), 0.65, 1.5);
-        wbG = clampRange(1 + 0.75 * (avg / Math.max(1, avgG) - 1), 0.65, 1.5);
-        wbB = clampRange(1 + 0.75 * (avg / Math.max(1, avgB) - 1), 0.65, 1.5);
+        const sR = Math.pow(sogR / wbCount, 1 / 6);
+        const sG = Math.pow(sogG / wbCount, 1 / 6);
+        const sB = Math.pow(sogB / wbCount, 1 / 6);
+        const sMean = Math.max(1e-6, (sR + sG + sB) / 3);
+        let estR = sR / sMean;
+        let estG = sG / sMean;
+        let estB = sB / sMean;
+        if (neuCount > 0) {
+            const nMean = Math.max(1, (neuR + neuG + neuB) / 3);
+            const conf = Math.min(1, neuCount / wbCount / 0.08);
+            estR += (neuR / nMean - estR) * conf;
+            estG += (neuG / nMean - estG) * conf;
+            estB += (neuB / nMean - estB) * conf;
+        }
+        wbR = clampRange(1 + 0.75 * (1 / Math.max(1e-6, estR) - 1), 0.65, 1.5);
+        wbG = clampRange(1 + 0.75 * (1 / Math.max(1e-6, estG) - 1), 0.65, 1.5);
+        wbB = clampRange(1 + 0.75 * (1 / Math.max(1e-6, estB) - 1), 0.65, 1.5);
     }
 
     for (let i = 0; i < src.length; i += 4) {
