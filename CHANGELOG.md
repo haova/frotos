@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0 (Unreleased)
+
+- Added `analyze` command and engine API for pure-JS image quality, composition, and perceptual hash analysis.
+
 ## 1.0.3
 
 - Added `blur` and `detail` (`tex`, `clar`) effects.

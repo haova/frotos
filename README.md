@@ -24,10 +24,11 @@ bun add -g frotos
 frotos [command] -i <input-image> [-o <output-image>] [-e <type>:<key>=<value>,...]
 ```
 
-- `command`: Optional subcommand (`edit`, `compare`, or `hist`). Defaults to `edit`.
+- `command`: Optional subcommand (`edit`, `compare`, `hist`, or `analyze`). Defaults to `edit`.
   - `edit`: Apply effects and write the edited image.
   - `compare`: Place the original image (left, with any `crop`/`rotate`/`scale` applied) and edited image (right) side-by-side.
   - `hist`: Render an RGB histogram chart (`1024x512`) of the image (after any `-e` effects).
+  - `analyze`: Compute pure-JS technical quality, composition heuristics, and perceptual dHash for an image.
 - `-i <input-image>`: Path to the source image (required).
 - `-o <output-image>`: Path to the output image file (`.png`, `.jpg`, `.webp`, `.avif`; defaults to `output.png`).
 - `-e <type>:<key>=<value>,...`: Add an effect layer. Can be passed multiple times; effects are applied in the exact order given.
@@ -37,6 +38,41 @@ frotos -i input.jpg -o out.png -e auto
 frotos edit -i input.jpg -o out.png -e crop:x=10,y=10,width=80
 frotos compare -i input.jpg -o compare.png -e auto -e adjust:con=115,temp=10
 frotos hist -i input.jpg -o hist.png
+frotos analyze -i input.jpg
+frotos analyze -i input.jpg --json
+```
+
+## Analyze
+
+Run fast, offline, pure-JS image analysis on a single image. Any `-e` effects passed are applied before analysis.
+
+```bash
+frotos analyze -i <input-image> [--json] [-o <output-file>] [-e ...]
+```
+
+| Option | Default | Description |
+| ------ | ------- | ----------- |
+| `--json` | `false` | Output report as JSON |
+| `-o <file>` | `stdout` | Write report to file (`.json` defaults to JSON format) |
+
+Metrics returned for each image:
+
+- `sharpness`: `global`, `focusPeak` (top 20% of a `5×5` tile grid, bokeh-friendly), `focusPoint`, `blurry`.
+- `exposure`: `mean`, `median`, `contrast`, `range`, `clippedHi`, `clippedLo`, `saturation`, `status` (`good`, `underexposed`, `overexposed`, `low-contrast`).
+- `noise`: `sigma` (native-resolution Immerkaer estimate on flattest sub-blocks), `noisy`.
+- `composition`: `thirdsScore`, `balance`, `tiltDeg`, `edgeClip`, `center`.
+- `dhash`: 64-bit perceptual difference hash (16-char hex).
+- `score`: Composite `0–100` technical score.
+
+```bash
+# Inspect a single photo
+frotos analyze -i input.jpg
+
+# Output JSON (after applying effects)
+frotos analyze -i input.jpg -e auto --json -o report.json
+
+# Compose with shell tools for batch filtering
+for f in photos/*.jpg; do frotos analyze -i "$f" --json; done | jq -s 'sort_by(-.score) | .[:5] | .[].file'
 ```
 
 ## Effects

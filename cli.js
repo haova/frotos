@@ -2,19 +2,28 @@
 import { writeFile } from "node:fs/promises";
 import { extname } from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
-import { apply } from "./engine.js";
+import { analyze, apply } from "./engine.js";
+
+const MIME_BY_EXT = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".avif": "image/avif",
+};
 
 const args = process.argv.slice(2);
 let command = "edit";
 let startIdx = 0;
 
-if (args[0] === "edit" || args[0] === "compare" || args[0] === "hist") {
+if (args[0] === "edit" || args[0] === "compare" || args[0] === "hist" || args[0] === "analyze") {
     command = args[0];
     startIdx = 1;
 }
 
 let inputPath;
 let outputPath;
+let outputJson = false;
 const positional = [];
 const effects = [];
 
@@ -38,23 +47,43 @@ function parseEffect(spec) {
 
 for (let i = startIdx; i < args.length; i++) {
     const arg = args[i];
-    if (arg === "-i" && args[i + 1]) {
+    if (arg === "-i" && args[i + 1] !== undefined) {
         inputPath = args[++i];
-    } else if (arg === "-o" && args[i + 1]) {
+    } else if (arg === "-o" && args[i + 1] !== undefined) {
         outputPath = args[++i];
-    } else if (arg === "-e" && args[i + 1]) {
+    } else if (arg === "-e" && args[i + 1] !== undefined) {
         effects.push(parseEffect(args[++i]));
+    } else if (command === "analyze" && arg === "--json") {
+        outputJson = true;
     } else {
         positional.push(arg);
     }
 }
 
 inputPath = inputPath ?? positional[0];
-outputPath = outputPath ?? positional[1] ?? "output.png";
+outputPath = outputPath ?? positional[1] ?? (command === "analyze" ? undefined : "output.png");
 
 if (!inputPath) {
-    console.error("Usage: frotos [edit|compare|hist] -i <input-image> [-o <output-image>] [-e <type>:<k>=<v>,...]");
+    console.error("Usage: frotos [edit|compare|hist|analyze] -i <input-image> [-o <output>] [-e <type>:<k>=<v>,...] [--json]");
     process.exit(1);
+}
+
+function formatAnalyzeReport(r, elapsedMs) {
+    const s = r.sharpness;
+    const e = r.exposure;
+    const n = r.noise;
+    const c = r.composition;
+    const tiltStr = `${c.tiltDeg > 0 ? "+" : ""}${c.tiltDeg.toFixed(1)}°`;
+    return [
+        `File:        ${r.file} (${r.width}x${r.height})`,
+        `Score:       ${r.score}/100`,
+        `Sharpness:   focusPeak=${s.focusPeak.toFixed(1)} global=${s.global.toFixed(1)} focusPoint=(${s.focusPoint.x.toFixed(2)}, ${s.focusPoint.y.toFixed(2)}) blurry=${s.blurry}`,
+        `Exposure:    status=${e.status} mean=${e.mean.toFixed(1)} median=${e.median.toFixed(1)} contrast=${e.contrast.toFixed(1)} range=${e.range.toFixed(1)} clippedHi=${(e.clippedHi * 100).toFixed(2)}% clippedLo=${(e.clippedLo * 100).toFixed(2)}% sat=${(e.saturation * 100).toFixed(1)}%`,
+        `Noise:       sigma=${n.sigma.toFixed(2)} noisy=${n.noisy}`,
+        `Composition: thirds=${c.thirdsScore.toFixed(2)} balance=${c.balance.toFixed(2)} tilt=${tiltStr} edgeClip=${c.edgeClip} center=(${c.center.x.toFixed(2)}, ${c.center.y.toFixed(2)})`,
+        `dHash:       ${r.dhash}`,
+        `Elapsed:     ${elapsedMs}ms`,
+    ].join("\n");
 }
 
 function renderHistogramCanvas(image, width = 1024, height = 512, compact = false) {
@@ -160,6 +189,21 @@ function imageToCanvas(imageData) {
 const rawInput = { width: image.width, height: image.height, data: image.data };
 const result = apply(rawInput, effects);
 
+if (command === "analyze") {
+    const metrics = analyze(result);
+    const elapsed = (performance.now() - start).toFixed(1);
+    const report = { file: inputPath, ...metrics };
+    const useJson = outputJson || Boolean(outputPath && extname(outputPath).toLowerCase() === ".json");
+    const output = useJson ? JSON.stringify(report, null, 2) : formatAnalyzeReport(report, elapsed);
+    if (outputPath) {
+        await writeFile(outputPath, output + "\n");
+        console.log(`Saved ${outputPath} in ${elapsed}ms`);
+    } else {
+        console.log(output);
+    }
+    process.exit(0);
+}
+
 let outCanvas;
 if (command === "hist") {
     outCanvas = renderHistogramCanvas(result);
@@ -189,14 +233,6 @@ if (command === "hist") {
 } else {
     outCanvas = imageToCanvas(result);
 }
-
-const MIME_BY_EXT = {
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".webp": "image/webp",
-    ".avif": "image/avif",
-};
 
 const mime = MIME_BY_EXT[extname(outputPath).toLowerCase()] ?? "image/png";
 const buffer = outCanvas.toBuffer(mime);
