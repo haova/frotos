@@ -8,12 +8,18 @@
     "url": "https://github.com/haova/frotos"
   },
   "type": "module",
+  "main": "./src/engine/index.js",
+  "exports": {
+    ".": "./src/engine/index.js",
+    "./worker": "./src/engine/worker.js"
+  },
   "bin": {
-    "frotos": "./cli.js"
+    "frotos": "./bin/frotos.js"
   },
   "files": [
-    "cli.js",
-    "engine.js",
+    "bin/",
+    "src/engine/",
+    "src/cli/",
     "README.md"
   ],
   "scripts": {

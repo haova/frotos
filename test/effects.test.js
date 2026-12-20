@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { apply } from "../engine.js";
+import { apply } from "../src/engine/index.js";
 import {
     cloneImage,
     edgeEnergy,
@@ -35,6 +35,14 @@ describe("apply general contracts", () => {
     it("ignores unknown effect types without crashing", () => {
         const src = makeImage(20, 20, (x, y) => [x * 10, y * 10, 80, 255]);
         const out = apply(src, [{ type: "unknown-effect", foo: 123 }]);
+        assert.equal(out.width, src.width);
+        assert.equal(out.height, src.height);
+        assert.deepEqual(Array.from(out.data), Array.from(src.data));
+    });
+
+    it("safely skips null and non-object entries in effects", () => {
+        const src = makeSolid(12, 12, 90, 120, 150, 255);
+        const out = apply(src, [null, undefined, "blur", 42, { type: "adjust", exp: 100 }]);
         assert.equal(out.width, src.width);
         assert.equal(out.height, src.height);
         assert.deepEqual(Array.from(out.data), Array.from(src.data));
@@ -187,6 +195,29 @@ describe("crop effect", () => {
         assert.ok(out.width <= src.width && out.height <= src.height);
         assert.equal(out.data.length, out.width * out.height * 4);
     });
+
+    it("clamps crop x=100, y=100, and x=99/y=99 on small images without reading out of bounds", () => {
+        const src = makeSolid(10, 10, 200, 150, 100, 255);
+        for (const params of [
+            { type: "crop", x: 100, y: 0, width: 50, height: 50 },
+            { type: "crop", x: 0, y: 100, width: 50, height: 50 },
+            { type: "crop", x: 100, y: 100, width: 50, height: 50 },
+            { type: "crop", x: 99, y: 99, width: 50, height: 50 },
+        ]) {
+            const out = apply(src, [params]);
+            assert.ok(out.width >= 1 && out.height >= 1, `${JSON.stringify(params)} produced ${out.width}x${out.height}`);
+            assert.equal(out.data.length, out.width * out.height * 4);
+            assert.deepEqual(pixelAt(out, 0, 0), [200, 150, 100, 255]);
+        }
+    });
+
+    it("falls back safely on invalid crop parameters and ratio strings", () => {
+        const src = makeSolid(20, 16, 80, 140, 200, 255);
+        const out = apply(src, [{ type: "crop", x: "abc", y: NaN, width: "", height: Infinity, ratio: "bad" }]);
+        assert.equal(out.width, src.width);
+        assert.equal(out.height, src.height);
+        assert.deepEqual(Array.from(out.data), Array.from(src.data));
+    });
 });
 
 describe("scale effect", () => {
@@ -218,6 +249,16 @@ describe("scale effect", () => {
         assert.ok(out.width >= 1 && out.height >= 1);
         assert.equal(out.data.length, out.width * out.height * 4);
     });
+
+    it("returns image unchanged for zero, negative, NaN, or non-numeric scale values", () => {
+        const src = makeSolid(10, 10, 50, 100, 150, 255);
+        for (const value of [0, -50, NaN, Infinity, "abc", ""]) {
+            const out = apply(src, [{ type: "scale", value }]);
+            assert.equal(out.width, 10, `scale value=${String(value)}`);
+            assert.equal(out.height, 10, `scale value=${String(value)}`);
+            assert.deepEqual(Array.from(out.data), Array.from(src.data));
+        }
+    });
 });
 
 describe("rotate effect", () => {
@@ -233,6 +274,16 @@ describe("rotate effect", () => {
         assert.equal(out.width, src.width);
         assert.equal(out.height, src.height);
         assert.deepEqual(Array.from(out.data), Array.from(src.data));
+    });
+
+    it("falls back to angle 0 for NaN or non-numeric rotate angles", () => {
+        const src = asymmetric();
+        for (const angle of [NaN, Infinity, "abc", ""]) {
+            const out = apply(src, [{ type: "rotate", angle }]);
+            assert.equal(out.width, src.width, `rotate angle=${String(angle)}`);
+            assert.equal(out.height, src.height, `rotate angle=${String(angle)}`);
+            assert.deepEqual(Array.from(out.data), Array.from(src.data));
+        }
     });
 
     it("rotates 90 degrees clockwise moving top-left block to top-right", () => {
@@ -339,6 +390,13 @@ describe("auto effect", () => {
         const std100 = lumaStdDev(s100);
         assert.ok(std50 > std0 && std50 < std100, `expected std0 < std50 < std100, got ${std0}, ${std50}, ${std100}`);
     });
+
+    it("falls back to default strength for non-numeric auto values", () => {
+        const src = lowContrastTinted();
+        const defOut = apply(src, [{ type: "auto" }]);
+        const badOut = apply(src, [{ type: "auto", strength: "abc" }]);
+        assert.deepEqual(Array.from(badOut.data), Array.from(defOut.data));
+    });
 });
 
 describe("blur effect", () => {
@@ -366,6 +424,14 @@ describe("blur effect", () => {
         const out = apply(src, [{ type: "blur", radius: 0 }]);
         assert.deepEqual(Array.from(out.data), Array.from(src.data));
     });
+
+    it("falls back to default radius for NaN or non-numeric blur values", () => {
+        const src = makeSolid(16, 16, 100, 150, 200, 255);
+        const out = apply(src, [{ type: "blur", radius: "abc" }]);
+        assert.equal(out.width, src.width);
+        assert.equal(out.height, src.height);
+        assert.deepEqual(pixelAt(out, 8, 8), [100, 150, 200, 255]);
+    });
 });
 
 describe("detail effect", () => {
@@ -391,6 +457,12 @@ describe("detail effect", () => {
 
         assert.ok(lumaStdDev(pos) > lumaStdDev(src), "positive clar should increase local contrast");
         assert.ok(lumaStdDev(neg) < lumaStdDev(src), "negative clar should decrease local contrast");
+    });
+
+    it("treats non-numeric detail parameters as 0", () => {
+        const src = makeCheckerboard(40, 40, 5, [90, 90, 90], [160, 160, 160]);
+        const out = apply(src, [{ type: "detail", tex: "abc", clar: NaN }]);
+        assert.deepEqual(Array.from(out.data), Array.from(src.data));
     });
 });
 
@@ -533,5 +605,25 @@ describe("adjust effect", () => {
         const out = apply(src, [{ type: "adjust", exp: 120, con: 115, sat: 130, temp: 20 }]);
         assert.equal(pixelAt(out, 2, 2)[3], 128);
         assert.equal(pixelAt(out, 12, 2)[3], 255);
+    });
+
+    it("falls back to neutral defaults for NaN or non-numeric adjust values", () => {
+        const src = makeSolid(10, 10, 120, 140, 160, 255);
+        const out = apply(src, [
+            {
+                type: "adjust",
+                exp: "abc",
+                con: NaN,
+                sat: Infinity,
+                temp: "",
+                tint: "bad",
+                hl: NaN,
+                sh: null,
+                wh: undefined,
+                bl: "x",
+                vib: NaN,
+            },
+        ]);
+        assert.deepEqual(Array.from(out.data), Array.from(src.data));
     });
 });

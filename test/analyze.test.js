@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { analyze, apply, hammingDistance } from "../engine.js";
+import { analyze, apply, hammingDistance } from "../src/engine/index.js";
 import {
     addDeterministicNoise,
     assertAllFiniteNumbers,

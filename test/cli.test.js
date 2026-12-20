@@ -9,7 +9,7 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { makeBalancedScene } from "./helpers.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const CLI_PATH = resolve(__dirname, "..", "cli.js");
+const CLI_PATH = resolve(__dirname, "..", "bin", "frotos.js");
 
 let tmpDir;
 let inputPng;

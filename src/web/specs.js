@@ -1,0 +1,145 @@
+import { parseRatio } from "../engine/math.js";
+
+export { parseRatio };
+
+export const EXT_BY_MIME = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/webp": ".webp",
+    "image/avif": ".avif"
+};
+
+export const EFFECT_SPECS = {
+    crop: {
+        label: "Crop",
+        defaults: { x: 0, y: 0, width: 100, height: 100, ratio: "" },
+        controls: [
+            { key: "x", label: "X", min: 0, max: 99, default: 0, unit: "%" },
+            { key: "y", label: "Y", min: 0, max: 99, default: 0, unit: "%" },
+            { key: "width", label: "Width", min: 1, max: 100, default: 100, unit: "%" },
+            { key: "height", label: "Height", min: 1, max: 100, default: 100, unit: "%" }
+        ],
+        ratioPresets: ["", "16/9", "4/3", "3/2", "1/1", "9/16"]
+    },
+    scale: {
+        label: "Scale",
+        defaults: { value: 100 },
+        controls: [
+            { key: "value", label: "Scale", min: 10, max: 200, default: 100, unit: "%" }
+        ]
+    },
+    rotate: {
+        label: "Rotate",
+        defaults: { angle: 0 },
+        controls: [
+            { key: "angle", label: "Angle", min: -180, max: 180, default: 0, unit: "deg" }
+        ],
+        presets: [
+            { label: "-90°", key: "angle", value: -90 },
+            { label: "0°", key: "angle", value: 0 },
+            { label: "+90°", key: "angle", value: 90 },
+            { label: "180°", key: "angle", value: 180 }
+        ]
+    },
+    auto: {
+        label: "Auto",
+        defaults: { strength: 100 },
+        controls: [
+            { key: "strength", label: "Strength", min: 0, max: 100, default: 100, unit: "%" }
+        ]
+    },
+    adjust: {
+        label: "Adjust",
+        defaults: {
+            exp: 100,
+            con: 100,
+            sat: 100,
+            temp: 0,
+            tint: 0,
+            hl: 0,
+            sh: 0,
+            wh: 0,
+            bl: 0,
+            vib: 0
+        },
+        controls: [
+            { key: "exp", label: "Exposure", min: 0, max: 200, default: 100, unit: "%" },
+            { key: "con", label: "Contrast", min: 0, max: 200, default: 100, unit: "%" },
+            { key: "sat", label: "Saturation", min: 0, max: 200, default: 100, unit: "%" },
+            { key: "temp", label: "Temperature", min: -100, max: 100, default: 0, unit: "%" },
+            { key: "tint", label: "Tint", min: -100, max: 100, default: 0, unit: "%" },
+            { key: "hl", label: "Highlights", min: -100, max: 100, default: 0, unit: "%" },
+            { key: "sh", label: "Shadows", min: -100, max: 100, default: 0, unit: "%" },
+            { key: "wh", label: "Whites", min: -100, max: 100, default: 0, unit: "%" },
+            { key: "bl", label: "Blacks", min: -100, max: 100, default: 0, unit: "%" },
+            { key: "vib", label: "Vibrance", min: -100, max: 100, default: 0, unit: "%" }
+        ]
+    },
+    detail: {
+        label: "Detail",
+        defaults: { tex: 0, clar: 0 },
+        controls: [
+            { key: "tex", label: "Texture", min: -100, max: 100, default: 0, unit: "" },
+            { key: "clar", label: "Clarity", min: -100, max: 100, default: 0, unit: "" }
+        ]
+    },
+    blur: {
+        label: "Blur",
+        defaults: { radius: 5 },
+        controls: [
+            { key: "radius", label: "Radius", min: 0, max: 50, default: 5, unit: "px" }
+        ]
+    }
+};
+
+export function createLayer(type, overrides = {}) {
+    const spec = EFFECT_SPECS[type];
+    return { type, ...spec.defaults, ...overrides };
+}
+
+export function parseEffects(raw) {
+    let parsed = raw;
+    if (typeof raw === "string") {
+        try {
+            parsed = JSON.parse(raw);
+        } catch {
+            return [];
+        }
+    }
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+        .filter((ef) => ef && EFFECT_SPECS[ef.type])
+        .map((ef) => createLayer(ef.type, ef));
+}
+
+export function isLayerNoop(layer) {
+    const spec = EFFECT_SPECS[layer.type];
+    if (!spec) return true;
+    if (layer.type === "crop") {
+        return (
+            layer.x === 0 &&
+            layer.y === 0 &&
+            layer.width === 100 &&
+            layer.height === 100 &&
+            !layer.ratio
+        );
+    }
+    if (layer.type === "auto") return layer.strength === 0;
+    if (layer.type === "blur") return layer.radius === 0;
+    return Object.entries(spec.defaults).every(([k, v]) => layer[k] === v);
+}
+
+export function formatLayerSummary(layer) {
+    const spec = EFFECT_SPECS[layer.type];
+    if (!spec) return "";
+    if (layer.type === "crop") {
+        const base = `x:${layer.x}% y:${layer.y}% w:${layer.width}% h:${layer.height}%`;
+        return layer.ratio ? `${base} (${layer.ratio})` : base;
+    }
+    const changed = spec.controls
+        .filter((c) => layer[c.key] !== c.default)
+        .map((c) => `${c.key}: ${layer[c.key]}${c.unit}`);
+    if (changed.length > 0) return changed.join(", ");
+    const first = spec.controls[0];
+    return `${first.key}: ${layer[first.key]}${first.unit}`;
+}
