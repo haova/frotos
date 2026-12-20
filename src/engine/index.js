@@ -1,6 +1,6 @@
 import { applyCrop, applyRotate, applyScale } from "./geometry.js";
 import { applyAdjust, applyAuto } from "./tone.js";
-import { applyBlur, applyDetail } from "./filters.js";
+import { applyBlur, applyDetail, applyGrain } from "./filters.js";
 
 export { analyze, hammingDistance } from "./analyze.js";
 
@@ -26,6 +26,9 @@ export function apply(image, effects = []) {
                 break;
             case "detail":
                 current = applyDetail(current, effect.tex, effect.clar);
+                break;
+            case "grain":
+                current = applyGrain(current, effect.amount, effect.size, effect.roughness, effect.color);
                 break;
             case "adjust":
                 current = applyAdjust(

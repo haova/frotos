@@ -169,6 +169,8 @@ describe("frotos CLI edit/hist/compare", () => {
             "-e",
             "detail:tex=20,clar=-10",
             "-e",
+            "grain",
+            "-e",
             "adjust:exp=110,temp=-15,tint=10",
             "-e",
             "crop:x=5,y=5,width=80,ratio=16/9",

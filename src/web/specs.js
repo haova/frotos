@@ -89,6 +89,16 @@ export const EFFECT_SPECS = {
         controls: [
             { key: "radius", label: "Radius", min: 0, max: 50, default: 5, unit: "px" }
         ]
+    },
+    grain: {
+        label: "Grain",
+        defaults: { amount: 25, size: 25, roughness: 50, color: 0 },
+        controls: [
+            { key: "amount", label: "Amount", min: 0, max: 100, default: 25, unit: "%" },
+            { key: "size", label: "Size", min: 0, max: 100, default: 25, unit: "%" },
+            { key: "roughness", label: "Roughness", min: 0, max: 100, default: 50, unit: "%" },
+            { key: "color", label: "Color", min: 0, max: 100, default: 0, unit: "%" }
+        ]
     }
 };
 
@@ -126,6 +136,7 @@ export function isLayerNoop(layer) {
     }
     if (layer.type === "auto") return layer.strength === 0;
     if (layer.type === "blur") return layer.radius === 0;
+    if (layer.type === "grain") return layer.amount === 0;
     return Object.entries(spec.defaults).every(([k, v]) => layer[k] === v);
 }
 

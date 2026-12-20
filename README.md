@@ -141,6 +141,22 @@ frotos -i input.jpg -o out.png -e blur
 frotos -i input.jpg -o out.png -e blur:radius=12
 ```
 
+### `grain`
+
+Apply deterministic organic film grain weighted toward midtones.
+
+| Parameter   | Range     | Default | Description                                        |
+| ----------- | --------- | ------- | -------------------------------------------------- |
+| `amount`    | `0`-`100` | `25`    | Grain intensity (`%`)                              |
+| `size`      | `0`-`100` | `25`    | Resolution-aware clump size (`%`)                  |
+| `roughness` | `0`-`100` | `50`    | Fine-to-coarse grain texture blend (`%`)           |
+| `color`     | `0`-`100` | `0`     | Color emulsion grain mix (`0` = monochrome, `%`)   |
+
+```bash
+frotos -i input.jpg -o out.png -e grain
+frotos -i input.jpg -o out.png -e grain:amount=35,size=30,roughness=55,color=15
+```
+
 ### `detail`
 
 Adjust local surface texture and midtone clarity.

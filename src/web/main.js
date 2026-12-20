@@ -222,7 +222,7 @@ async function openTool(type, layerIndex = -1) {
         idx = item.effectsList.length - 1;
         addedDefault = true;
         // Auto and blur have visible non-zero defaults, keep and render immediately
-        isAutoInsertedLayer = type !== "auto" && type !== "blur";
+        isAutoInsertedLayer = type !== "auto" && type !== "blur" && type !== "grain";
     } else {
         isAutoInsertedLayer = false;
     }
@@ -231,7 +231,7 @@ async function openTool(type, layerIndex = -1) {
     activeLayerIndex = idx;
     renderSelection();
 
-    if (addedDefault && (type === "auto" || type === "blur")) {
+    if (addedDefault && (type === "auto" || type === "blur" || type === "grain")) {
         await applyPipeline(item, { persist: true });
     }
 }
@@ -243,7 +243,7 @@ async function addNewLayerOfActiveTool() {
     item.effectsList.push(createLayer(activeTool));
     activeLayerIndex = item.effectsList.length - 1;
     renderSelection();
-    if (activeTool === "auto" || activeTool === "blur") {
+    if (activeTool === "auto" || activeTool === "blur" || activeTool === "grain") {
         await applyPipeline(item, { persist: true });
     }
 }

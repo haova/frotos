@@ -54,6 +54,7 @@ describe("apply general contracts", () => {
             { type: "auto", strength: 80 },
             { type: "detail", tex: 25, clar: 15 },
             { type: "adjust", exp: 110, con: 115, temp: 10, vib: 20 },
+            { type: "grain", amount: 30, size: 25, roughness: 50, color: 20 },
         ];
         const a = apply(cloneImage(src), chain);
         const b = apply(cloneImage(src), chain);
@@ -70,6 +71,7 @@ describe("apply general contracts", () => {
             { type: "auto", strength: 100 },
             { type: "blur", radius: 4 },
             { type: "detail", tex: 30, clar: 30 },
+            { type: "grain", amount: 30, size: 25, roughness: 50, color: 20 },
             { type: "adjust", exp: 120, con: 115, sat: 120, vib: 30 },
         ];
         const edgeImages = [
@@ -102,6 +104,7 @@ describe("apply general contracts", () => {
             { type: "auto", strength: 100 },
             { type: "blur", radius: 4 },
             { type: "detail", tex: 40, clar: 40 },
+            { type: "grain", amount: 30, size: 25, roughness: 50, color: 20 },
             { type: "adjust", exp: 130, con: 120, sat: 140, temp: 25, tint: -15, vib: 30 },
         ];
 
@@ -476,6 +479,70 @@ describe("detail effect", () => {
         const src = makeCheckerboard(40, 40, 5, [90, 90, 90], [160, 160, 160]);
         const out = apply(src, [{ type: "detail", tex: "abc", clar: NaN }]);
         assert.deepEqual(Array.from(out.data), Array.from(src.data));
+    });
+});
+
+describe("grain effect", () => {
+    it("is a no-op when amount is 0", () => {
+        const src = makeSolid(64, 64, 128, 128, 128);
+        const out = apply(src, [{ type: "grain", amount: 0 }]);
+        assert.deepEqual(Array.from(out.data), Array.from(src.data));
+    });
+
+    it("increases luminance variation with higher amount", () => {
+        const src = makeSolid(80, 80, 128, 128, 128);
+        const low = apply(src, [{ type: "grain", amount: 20 }]);
+        const high = apply(src, [{ type: "grain", amount: 80 }]);
+        const stdLow = lumaStdDev(low);
+        const stdHigh = lumaStdDev(high);
+        assert.ok(stdLow > 0, `expected grain amount=20 to add variation, got ${stdLow}`);
+        assert.ok(stdHigh > stdLow, `expected amount=80 (${stdHigh}) > amount=20 (${stdLow})`);
+    });
+
+    it("applies grain strongly to midtones while keeping pure black and white clean", () => {
+        const black = apply(makeSolid(60, 60, 0, 0, 0), [{ type: "grain", amount: 60 }]);
+        const mid = apply(makeSolid(60, 60, 128, 128, 128), [{ type: "grain", amount: 60 }]);
+        const white = apply(makeSolid(60, 60, 255, 255, 255), [{ type: "grain", amount: 60 }]);
+        assert.equal(lumaStdDev(black), 0);
+        assert.equal(lumaStdDev(white), 0);
+        assert.ok(lumaStdDev(mid) > 5, `expected midtone grain stdDev > 5, got ${lumaStdDev(mid)}`);
+    });
+
+    it("keeps gray pixels monochrome at color=0 and adds chroma at color=80", () => {
+        const src = makeSolid(64, 64, 128, 128, 128);
+        const mono = apply(src, [{ type: "grain", amount: 40, color: 0 }]);
+        const chroma = apply(src, [{ type: "grain", amount: 40, color: 80 }]);
+        for (let i = 0; i < mono.data.length; i += 4) {
+            assert.equal(mono.data[i], mono.data[i + 1]);
+            assert.equal(mono.data[i + 1], mono.data[i + 2]);
+        }
+        assert.ok(meanChroma(chroma) > 0, `expected color=80 to introduce chroma, got ${meanChroma(chroma)}`);
+    });
+
+    it("produces coarser clumps for larger size and finer edge energy for higher roughness", () => {
+        const src = makeSolid(120, 120, 128, 128, 128);
+        const small = apply(src, [{ type: "grain", amount: 50, size: 0, roughness: 0 }]);
+        const large = apply(src, [{ type: "grain", amount: 50, size: 80, roughness: 0 }]);
+        assert.ok(
+            edgeEnergy(large) < edgeEnergy(small),
+            `expected larger grain (${edgeEnergy(large)}) softer than small (${edgeEnergy(small)})`
+        );
+
+        const smooth = apply(src, [{ type: "grain", amount: 50, size: 60, roughness: 0 }]);
+        const rough = apply(src, [{ type: "grain", amount: 50, size: 60, roughness: 100 }]);
+        assert.ok(
+            edgeEnergy(rough) > edgeEnergy(smooth),
+            `expected rough grain (${edgeEnergy(rough)}) > smooth (${edgeEnergy(smooth)})`
+        );
+    });
+
+    it("falls back to defaults for non-numeric parameters and preserves alpha", () => {
+        const src = makeImage(32, 32, (x) => [128, 128, 128, x < 16 ? 128 : 255]);
+        const defOut = apply(src, [{ type: "grain" }]);
+        const badOut = apply(src, [{ type: "grain", amount: "abc", size: NaN, roughness: Infinity, color: "" }]);
+        assert.deepEqual(Array.from(badOut.data), Array.from(defOut.data));
+        assert.equal(pixelAt(badOut, 4, 4)[3], 128);
+        assert.equal(pixelAt(badOut, 24, 4)[3], 255);
     });
 });
 
