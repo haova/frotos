@@ -16,6 +16,9 @@
     "engine.js",
     "README.md"
   ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
   "dependencies": {
     "@napi-rs/canvas": "^0.1.69"
   }

@@ -1,0 +1,537 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { apply } from "../engine.js";
+import {
+    cloneImage,
+    edgeEnergy,
+    lumaStdDev,
+    makeCheckerboard,
+    makeImage,
+    makeSolid,
+    meanChroma,
+    meanLuma,
+    meanRGB,
+    pixelAt,
+} from "./helpers.js";
+
+describe("apply general contracts", () => {
+    it("returns identical dimensions and pixels when given no effects", () => {
+        const src = makeImage(40, 30, (x, y) => [x * 5, y * 7, (x + y) * 3, 255]);
+        const out = apply(src, []);
+        assert.equal(out.width, src.width);
+        assert.equal(out.height, src.height);
+        assert.deepEqual(Array.from(out.data), Array.from(src.data));
+    });
+
+    it("behaves identically when effects argument is omitted", () => {
+        const src = makeImage(24, 18, (x, y) => [x * 9, y * 11, 100, 255]);
+        const omitted = apply(src);
+        const empty = apply(src, []);
+        assert.equal(omitted.width, empty.width);
+        assert.equal(omitted.height, empty.height);
+        assert.deepEqual(Array.from(omitted.data), Array.from(empty.data));
+    });
+
+    it("ignores unknown effect types without crashing", () => {
+        const src = makeImage(20, 20, (x, y) => [x * 10, y * 10, 80, 255]);
+        const out = apply(src, [{ type: "unknown-effect", foo: 123 }]);
+        assert.equal(out.width, src.width);
+        assert.equal(out.height, src.height);
+        assert.deepEqual(Array.from(out.data), Array.from(src.data));
+    });
+
+    it("is deterministic across repeated calls on identical inputs", () => {
+        const src = makeImage(40, 30, (x, y) => [40 + x * 4, 60 + y * 5, 110, 255]);
+        const chain = [
+            { type: "auto", strength: 80 },
+            { type: "detail", tex: 25, clar: 15 },
+            { type: "adjust", exp: 110, con: 115, temp: 10, vib: 20 },
+        ];
+        const a = apply(cloneImage(src), chain);
+        const b = apply(cloneImage(src), chain);
+        assert.equal(a.width, b.width);
+        assert.equal(a.height, b.height);
+        assert.deepEqual(Array.from(a.data), Array.from(b.data));
+    });
+
+    it("handles 1x1, extreme-aspect, and fully transparent images safely", () => {
+        const allEffects = [
+            { type: "crop", x: 10, y: 10, width: 80, height: 80 },
+            { type: "scale", value: 50 },
+            { type: "rotate", angle: 90 },
+            { type: "auto", strength: 100 },
+            { type: "blur", radius: 4 },
+            { type: "detail", tex: 30, clar: 30 },
+            { type: "adjust", exp: 120, con: 115, sat: 120, vib: 30 },
+        ];
+        const edgeImages = [
+            makeSolid(1, 1, 100, 120, 140, 255),
+            makeSolid(200, 4, 80, 110, 150, 255),
+            makeSolid(4, 200, 80, 110, 150, 255),
+            makeSolid(32, 24, 120, 120, 120, 0),
+        ];
+
+        for (const img of edgeImages) {
+            for (const effect of allEffects) {
+                const out = apply(img, [effect]);
+                assert.ok(out.width >= 1, `${effect.type} on ${img.width}x${img.height} produced width ${out.width}`);
+                assert.ok(out.height >= 1, `${effect.type} on ${img.width}x${img.height} produced height ${out.height}`);
+                assert.equal(out.data.length, out.width * out.height * 4);
+                if (img.data[3] === 0 && img.width === 32) {
+                    for (let i = 3; i < out.data.length; i += 4) {
+                        assert.equal(out.data[i], 0, `${effect.type} altered transparent alpha channel`);
+                    }
+                }
+            }
+        }
+    });
+
+    it("does not mutate the caller input image data", () => {
+        const effectCases = [
+            { type: "crop", x: 10, y: 10, width: 80, height: 80 },
+            { type: "scale", value: 50 },
+            { type: "rotate", angle: 90 },
+            { type: "auto", strength: 100 },
+            { type: "blur", radius: 4 },
+            { type: "detail", tex: 40, clar: 40 },
+            { type: "adjust", exp: 130, con: 120, sat: 140, temp: 25, tint: -15, vib: 30 },
+        ];
+
+        for (const effect of effectCases) {
+            const src = makeImage(40, 32, (x, y) => [
+                40 + x * 4,
+                50 + y * 5,
+                80 + ((x * 7 + y * 3) % 120),
+                255,
+            ]);
+            const snapshot = cloneImage(src);
+            apply(src, [effect]);
+            assert.deepEqual(
+                Array.from(src.data),
+                Array.from(snapshot.data),
+                `effect "${effect.type}" mutated input image data`
+            );
+        }
+    });
+
+    it("applies effects in the exact order given", () => {
+        const src = makeImage(100, 60, (x, y) => {
+            if (x < 50 && y < 30) return [240, 30, 30, 255];
+            return [20, 40, 200, 255];
+        });
+
+        const cropThenRotate = apply(src, [
+            { type: "crop", x: 0, y: 0, width: 50, height: 50 },
+            { type: "rotate", angle: 90 },
+        ]);
+        const rotateThenCrop = apply(src, [
+            { type: "rotate", angle: 90 },
+            { type: "crop", x: 0, y: 0, width: 50, height: 50 },
+        ]);
+
+        // crop(50%x50%) => 50x30, rotate(90) => 30x50
+        assert.equal(cropThenRotate.width, 30);
+        assert.equal(cropThenRotate.height, 50);
+
+        // rotate(90) => 60x100, crop(50%x50%) => 30x50, different pixel content
+        assert.equal(rotateThenCrop.width, 30);
+        assert.equal(rotateThenCrop.height, 50);
+
+        // Top-left of cropThenRotate is red; top-left of rotateThenCrop is blue
+        const p1 = pixelAt(cropThenRotate, 5, 5);
+        const p2 = pixelAt(rotateThenCrop, 5, 5);
+        assert.ok(p1[0] > p1[2], `expected red-dominant pixel, got ${p1}`);
+        assert.ok(p2[2] > p2[0], `expected blue-dominant pixel, got ${p2}`);
+    });
+});
+
+describe("crop effect", () => {
+    it("crops by percentage x, y, width, height", () => {
+        const src = makeImage(100, 100, (x, y) => [x * 2, y * 2, 100, 255]);
+        const out = apply(src, [{ type: "crop", x: 10, y: 20, width: 50, height: 40 }]);
+        assert.equal(out.width, 50);
+        assert.equal(out.height, 40);
+        assert.deepEqual(pixelAt(out, 0, 0), pixelAt(src, 10, 20));
+    });
+
+    it("overrides height using ratio string slash, colon, and numeric formats", () => {
+        const src = makeSolid(160, 160, 100, 120, 140);
+        const cases = [
+            { ratio: "16/9", expected: 16 / 9 },
+            { ratio: "16:9", expected: 16 / 9 },
+            { ratio: 1.6, expected: 1.6 },
+        ];
+        for (const { ratio, expected } of cases) {
+            const out = apply(src, [{ type: "crop", x: 0, y: 0, width: 100, ratio }]);
+            assert.equal(out.width, 160);
+            const expectedHeight = Math.round(out.width / expected);
+            assert.ok(
+                Math.abs(out.height - expectedHeight) <= 1,
+                `ratio=${ratio}: expected height ~${expectedHeight}, got ${out.height}`
+            );
+        }
+    });
+
+    it("preserves dimensions and pixels with default parameters", () => {
+        const src = makeImage(40, 30, (x, y) => [x * 4, y * 6, 90, 255]);
+        const out = apply(src, [{ type: "crop" }]);
+        assert.equal(out.width, src.width);
+        assert.equal(out.height, src.height);
+        assert.deepEqual(Array.from(out.data), Array.from(src.data));
+    });
+
+    it("clamps out-of-bounds crop parameters to valid positive dimensions", () => {
+        const src = makeSolid(100, 100, 120, 130, 140);
+        const out = apply(src, [{ type: "crop", x: 95, y: 95, width: 50, height: 50 }]);
+        assert.ok(out.width >= 1 && out.height >= 1);
+        assert.ok(out.width <= src.width && out.height <= src.height);
+        assert.equal(out.data.length, out.width * out.height * 4);
+    });
+});
+
+describe("scale effect", () => {
+    it("resizes dimensions by percentage", () => {
+        const src = makeSolid(100, 80, 120, 150, 180);
+
+        const half = apply(src, [{ type: "scale", value: 50 }]);
+        assert.equal(half.width, 50);
+        assert.equal(half.height, 40);
+
+        const same = apply(src, [{ type: "scale", value: 100 }]);
+        assert.equal(same.width, 100);
+        assert.equal(same.height, 80);
+
+        const dbl = apply(src, [{ type: "scale", value: 200 }]);
+        assert.equal(dbl.width, 200);
+        assert.equal(dbl.height, 160);
+    });
+
+    it("preserves solid color after scaling", () => {
+        const src = makeSolid(60, 40, 45, 135, 210);
+        const out = apply(src, [{ type: "scale", value: 50 }]);
+        assert.deepEqual(pixelAt(out, 15, 10), [45, 135, 210, 255]);
+    });
+
+    it("keeps at least 1x1 dimensions for very small scale values", () => {
+        const src = makeSolid(10, 10, 50, 100, 150);
+        const out = apply(src, [{ type: "scale", value: 1 }]);
+        assert.ok(out.width >= 1 && out.height >= 1);
+        assert.equal(out.data.length, out.width * out.height * 4);
+    });
+});
+
+describe("rotate effect", () => {
+    const asymmetric = () =>
+        makeImage(80, 40, (x, y) => {
+            if (x < 16 && y < 12) return [240, 20, 20, 255]; // distinct red block top-left
+            return [30, 30, 40, 255];
+        });
+
+    it("preserves dimensions and pixels at angle 0", () => {
+        const src = asymmetric();
+        const out = apply(src, [{ type: "rotate", angle: 0 }]);
+        assert.equal(out.width, src.width);
+        assert.equal(out.height, src.height);
+        assert.deepEqual(Array.from(out.data), Array.from(src.data));
+    });
+
+    it("rotates 90 degrees clockwise moving top-left block to top-right", () => {
+        const out = apply(asymmetric(), [{ type: "rotate", angle: 90 }]);
+        assert.equal(out.width, 40);
+        assert.equal(out.height, 80);
+        const topRight = pixelAt(out, out.width - 6, 6);
+        assert.ok(topRight[0] > 200 && topRight[1] < 60, `expected red at top-right, got ${topRight}`);
+    });
+
+    it("rotates 180 degrees moving top-left block to bottom-right", () => {
+        const out = apply(asymmetric(), [{ type: "rotate", angle: 180 }]);
+        assert.equal(out.width, 80);
+        assert.equal(out.height, 40);
+        const bottomRight = pixelAt(out, out.width - 6, out.height - 6);
+        assert.ok(bottomRight[0] > 200 && bottomRight[1] < 60, `expected red at bottom-right, got ${bottomRight}`);
+    });
+
+    it("produces identical result for 270 and -90 degrees moving top-left block to bottom-left", () => {
+        const r270 = apply(asymmetric(), [{ type: "rotate", angle: 270 }]);
+        const rNeg90 = apply(asymmetric(), [{ type: "rotate", angle: -90 }]);
+        assert.equal(r270.width, 40);
+        assert.equal(r270.height, 80);
+        assert.equal(rNeg90.width, r270.width);
+        assert.equal(rNeg90.height, r270.height);
+        assert.deepEqual(Array.from(r270.data), Array.from(rNeg90.data));
+        const bottomLeft = pixelAt(r270, 6, r270.height - 6);
+        assert.ok(bottomLeft[0] > 200 && bottomLeft[1] < 60, `expected red at bottom-left, got ${bottomLeft}`);
+    });
+
+    it("expands bounding box for diagonal rotation (45 degrees)", () => {
+        const sq = makeSolid(60, 60, 120, 120, 120);
+        const out = apply(sq, [{ type: "rotate", angle: 45 }]);
+        assert.ok(out.width > 60 && out.height > 60, `expected expanded size, got ${out.width}x${out.height}`);
+    });
+
+    it("respects angle periodicity (360, -180, 450, and 4x90)", () => {
+        const src = asymmetric();
+
+        const r360 = apply(src, [{ type: "rotate", angle: 360 }]);
+        assert.equal(r360.width, src.width);
+        assert.equal(r360.height, src.height);
+        assert.deepEqual(Array.from(r360.data), Array.from(src.data));
+
+        const r180 = apply(src, [{ type: "rotate", angle: 180 }]);
+        const rNeg180 = apply(src, [{ type: "rotate", angle: -180 }]);
+        assert.deepEqual(Array.from(rNeg180.data), Array.from(r180.data));
+
+        const r90 = apply(src, [{ type: "rotate", angle: 90 }]);
+        const r450 = apply(src, [{ type: "rotate", angle: 450 }]);
+        assert.equal(r450.width, r90.width);
+        assert.equal(r450.height, r90.height);
+        assert.deepEqual(Array.from(r450.data), Array.from(r90.data));
+
+        const r4x90 = apply(src, [
+            { type: "rotate", angle: 90 },
+            { type: "rotate", angle: 90 },
+            { type: "rotate", angle: 90 },
+            { type: "rotate", angle: 90 },
+        ]);
+        assert.equal(r4x90.width, src.width);
+        assert.equal(r4x90.height, src.height);
+        assert.deepEqual(Array.from(r4x90.data), Array.from(src.data));
+    });
+});
+
+describe("auto effect", () => {
+    const lowContrastTinted = () =>
+        makeImage(80, 80, (x, y) => {
+            const t = (x + y) / 158;
+            // Narrow dark-mid luminance with strong blue cast
+            return [40 + t * 35, 50 + t * 35, 95 + t * 40, 255];
+        });
+
+    it("expands contrast range and reduces color cast spread", () => {
+        const src = lowContrastTinted();
+        const out = apply(src, [{ type: "auto", strength: 100 }]);
+
+        const srcMean = meanRGB(src);
+        const outMean = meanRGB(out);
+        const srcSpread = Math.max(srcMean.r, srcMean.g, srcMean.b) - Math.min(srcMean.r, srcMean.g, srcMean.b);
+        const outSpread = Math.max(outMean.r, outMean.g, outMean.b) - Math.min(outMean.r, outMean.g, outMean.b);
+
+        assert.ok(
+            lumaStdDev(out) > lumaStdDev(src),
+            `expected higher contrast after auto: ${lumaStdDev(out)} vs ${lumaStdDev(src)}`
+        );
+        assert.ok(
+            outSpread < srcSpread,
+            `expected reduced color cast spread: ${outSpread} vs ${srcSpread}`
+        );
+    });
+
+    it("blends according to strength (0 = unchanged, 50 = between 0 and 100)", () => {
+        const src = lowContrastTinted();
+        const s0 = apply(src, [{ type: "auto", strength: 0 }]);
+        const s50 = apply(src, [{ type: "auto", strength: 50 }]);
+        const s100 = apply(src, [{ type: "auto", strength: 100 }]);
+
+        assert.deepEqual(Array.from(s0.data), Array.from(src.data));
+
+        const std0 = lumaStdDev(s0);
+        const std50 = lumaStdDev(s50);
+        const std100 = lumaStdDev(s100);
+        assert.ok(std50 > std0 && std50 < std100, `expected std0 < std50 < std100, got ${std0}, ${std50}, ${std100}`);
+    });
+});
+
+describe("blur effect", () => {
+    it("reduces edge energy and blurs more at larger radius", () => {
+        const src = makeCheckerboard(80, 80, 4);
+        const r2 = apply(src, [{ type: "blur", radius: 2 }]);
+        const r10 = apply(src, [{ type: "blur", radius: 10 }]);
+
+        const eSrc = edgeEnergy(src);
+        const eR2 = edgeEnergy(r2);
+        const eR10 = edgeEnergy(r10);
+
+        assert.ok(eR2 < eSrc, `expected radius=2 to soften edges: ${eR2} vs ${eSrc}`);
+        assert.ok(eR10 < eR2, `expected radius=10 softer than radius=2: ${eR10} vs ${eR2}`);
+    });
+
+    it("leaves a solid color image unchanged", () => {
+        const src = makeSolid(50, 50, 80, 140, 200);
+        const out = apply(src, [{ type: "blur", radius: 6 }]);
+        assert.deepEqual(Array.from(out.data), Array.from(src.data));
+    });
+
+    it("is a no-op when radius is 0", () => {
+        const src = makeCheckerboard(40, 40, 4);
+        const out = apply(src, [{ type: "blur", radius: 0 }]);
+        assert.deepEqual(Array.from(out.data), Array.from(src.data));
+    });
+});
+
+describe("detail effect", () => {
+    it("is a no-op when tex=0 and clar=0", () => {
+        const src = makeCheckerboard(60, 60, 6, [90, 90, 90], [160, 160, 160]);
+        const out = apply(src, [{ type: "detail", tex: 0, clar: 0 }]);
+        assert.deepEqual(Array.from(out.data), Array.from(src.data));
+    });
+
+    it("adjusts fine local detail energy with positive and negative tex", () => {
+        const src = makeCheckerboard(80, 80, 3, [100, 100, 100], [155, 155, 155]);
+        const pos = apply(src, [{ type: "detail", tex: 60, clar: 0 }]);
+        const neg = apply(src, [{ type: "detail", tex: -60, clar: 0 }]);
+
+        assert.ok(edgeEnergy(pos) > edgeEnergy(src), "positive tex should increase edge energy");
+        assert.ok(edgeEnergy(neg) < edgeEnergy(src), "negative tex should decrease edge energy");
+    });
+
+    it("adjusts midtone local contrast with positive and negative clar", () => {
+        const src = makeCheckerboard(120, 120, 12, [95, 95, 95], [160, 160, 160]);
+        const pos = apply(src, [{ type: "detail", tex: 0, clar: 60 }]);
+        const neg = apply(src, [{ type: "detail", tex: 0, clar: -60 }]);
+
+        assert.ok(lumaStdDev(pos) > lumaStdDev(src), "positive clar should increase local contrast");
+        assert.ok(lumaStdDev(neg) < lumaStdDev(src), "negative clar should decrease local contrast");
+    });
+});
+
+describe("adjust effect", () => {
+    it("leaves image unchanged with neutral defaults", () => {
+        const src = makeImage(40, 40, (x, y) => [30 + x * 4, 40 + y * 4, 120, 255]);
+        const out = apply(src, [
+            { type: "adjust", exp: 100, con: 100, sat: 100, temp: 0, tint: 0, hl: 0, sh: 0, wh: 0, bl: 0, vib: 0 },
+        ]);
+        assert.deepEqual(Array.from(out.data), Array.from(src.data));
+    });
+
+    it("brightens and darkens exposure", () => {
+        const src = makeSolid(20, 20, 120, 120, 120);
+        const brighter = apply(src, [{ type: "adjust", exp: 150 }]);
+        const darker = apply(src, [{ type: "adjust", exp: 50 }]);
+
+        assert.ok(meanLuma(brighter) > meanLuma(src));
+        assert.ok(meanLuma(darker) < meanLuma(src));
+    });
+
+    it("increases and decreases contrast", () => {
+        const src = makeCheckerboard(40, 40, 10, [80, 80, 80], [180, 180, 180]);
+        const high = apply(src, [{ type: "adjust", con: 150 }]);
+        const low = apply(src, [{ type: "adjust", con: 50 }]);
+
+        assert.ok(lumaStdDev(high) > lumaStdDev(src));
+        assert.ok(lumaStdDev(low) < lumaStdDev(src));
+    });
+
+    it("desaturates to grayscale at sat=0 and increases chroma at sat=150", () => {
+        const src = makeSolid(20, 20, 180, 110, 90);
+        const gray = apply(src, [{ type: "adjust", sat: 0 }]);
+        const vivid = apply(src, [{ type: "adjust", sat: 150 }]);
+
+        for (let i = 0; i < gray.data.length; i += 4) {
+            assert.equal(gray.data[i], gray.data[i + 1]);
+            assert.equal(gray.data[i + 1], gray.data[i + 2]);
+        }
+        assert.ok(meanChroma(vivid) > meanChroma(src));
+    });
+
+    it("shifts warm/cool balance with temperature", () => {
+        const src = makeSolid(20, 20, 128, 128, 128);
+        const warm = meanRGB(apply(src, [{ type: "adjust", temp: 50 }]));
+        const cool = meanRGB(apply(src, [{ type: "adjust", temp: -50 }]));
+
+        assert.ok(warm.r - warm.b > 0, `expected warm R > B, got ${JSON.stringify(warm)}`);
+        assert.ok(cool.r - cool.b < 0, `expected cool R < B, got ${JSON.stringify(cool)}`);
+    });
+
+    it("shifts green relative to red/blue in opposite directions with tint", () => {
+        const src = makeSolid(20, 20, 128, 128, 128);
+        const pos = meanRGB(apply(src, [{ type: "adjust", tint: 50 }]));
+        const neg = meanRGB(apply(src, [{ type: "adjust", tint: -50 }]));
+
+        const posDelta = pos.g - (pos.r + pos.b) / 2;
+        const negDelta = neg.g - (neg.r + neg.b) / 2;
+        assert.ok(posDelta * negDelta < 0, `expected opposite tint shifts: ${posDelta} vs ${negDelta}`);
+    });
+
+    it("targets highlights and shadows separately", () => {
+        const bright = makeSolid(10, 10, 210, 210, 210);
+        const dark = makeSolid(10, 10, 45, 45, 45);
+
+        const hlBrightDelta = Math.abs(meanLuma(apply(bright, [{ type: "adjust", hl: 60 }])) - 210);
+        const hlDarkDelta = Math.abs(meanLuma(apply(dark, [{ type: "adjust", hl: 60 }])) - 45);
+        assert.ok(hlBrightDelta > hlDarkDelta, `hl should affect bright more than dark: ${hlBrightDelta} vs ${hlDarkDelta}`);
+
+        const shDarkDelta = Math.abs(meanLuma(apply(dark, [{ type: "adjust", sh: 60 }])) - 45);
+        const shBrightDelta = Math.abs(meanLuma(apply(bright, [{ type: "adjust", sh: 60 }])) - 210);
+        assert.ok(shDarkDelta > shBrightDelta, `sh should affect dark more than bright: ${shDarkDelta} vs ${shBrightDelta}`);
+    });
+
+    it("targets whites and blacks more than mid-gray", () => {
+        const nearWhite = makeSolid(10, 10, 235, 235, 235);
+        const midGray = makeSolid(10, 10, 128, 128, 128);
+        const nearBlack = makeSolid(10, 10, 25, 25, 25);
+
+        const whWhiteGain = meanLuma(apply(nearWhite, [{ type: "adjust", wh: 60 }])) - 235;
+        const whMidGain = meanLuma(apply(midGray, [{ type: "adjust", wh: 60 }])) - 128;
+        assert.ok(whWhiteGain > whMidGain, `wh should brighten near-white more than mid-gray: ${whWhiteGain} vs ${whMidGain}`);
+
+        const blBlackDrop = 25 - meanLuma(apply(nearBlack, [{ type: "adjust", bl: -60 }]));
+        const blMidDrop = 128 - meanLuma(apply(midGray, [{ type: "adjust", bl: -60 }]));
+        assert.ok(blBlackDrop > blMidDrop, `bl should darken near-black more than mid-gray: ${blBlackDrop} vs ${blMidDrop}`);
+    });
+
+    it("boosts muted colors more than highly saturated colors and keeps gray neutral with vibrance", () => {
+        const gray = apply(makeSolid(10, 10, 128, 128, 128), [{ type: "adjust", vib: 60 }]);
+        const [gr, gg, gb] = pixelAt(gray, 0, 0);
+        assert.equal(gr, gg);
+        assert.equal(gg, gb);
+
+        const muted = makeSolid(10, 10, 145, 120, 115);
+        const saturated = makeSolid(10, 10, 230, 40, 40);
+
+        const mutedChroma = meanChroma(muted);
+        const satChroma = meanChroma(saturated);
+        const mutedGain = meanChroma(apply(muted, [{ type: "adjust", vib: 60 }])) - mutedChroma;
+        const satGain = meanChroma(apply(saturated, [{ type: "adjust", vib: 60 }])) - satChroma;
+        const mutedRel = mutedGain / mutedChroma;
+        const satRel = satGain / satChroma;
+        assert.ok(mutedGain > 0, `expected muted chroma gain > 0, got ${mutedGain}`);
+        assert.ok(
+            mutedRel > satRel,
+            `expected muted relative gain (${mutedRel.toFixed(3)}) > saturated relative gain (${satRel.toFixed(3)})`
+        );
+    });
+
+    it("handles boundary tone/color parameters cleanly", () => {
+        const src = makeSolid(16, 16, 120, 150, 180);
+        const black = apply(src, [{ type: "adjust", exp: 0 }]);
+        assert.equal(meanLuma(black), 0);
+
+        const checker = makeCheckerboard(32, 32, 4, [60, 60, 60], [200, 200, 200]);
+        const flat = apply(checker, [{ type: "adjust", con: 0 }]);
+        assert.ok(lumaStdDev(flat) < 1, `expected near-zero contrast at con=0, got ${lumaStdDev(flat)}`);
+
+        const gray = apply(makeSolid(10, 10, 128, 128, 128), [{ type: "adjust", vib: -60 }]);
+        const [gr, gg, gb] = pixelAt(gray, 0, 0);
+        assert.equal(gr, gg);
+        assert.equal(gg, gb);
+
+        const mutedColor = makeSolid(10, 10, 180, 110, 90);
+        assert.ok(meanChroma(apply(mutedColor, [{ type: "adjust", vib: -60 }])) < meanChroma(mutedColor));
+
+        const maxOut = apply(src, [
+            { type: "adjust", exp: 200, con: 200, sat: 200, temp: 100, tint: 100, hl: 100, sh: 100, wh: 100, bl: 100, vib: 100 },
+        ]);
+        const minOut = apply(src, [
+            { type: "adjust", exp: 0, con: 0, sat: 0, temp: -100, tint: -100, hl: -100, sh: -100, wh: -100, bl: -100, vib: -100 },
+        ]);
+        assert.equal(maxOut.data.length, src.data.length);
+        assert.equal(minOut.data.length, src.data.length);
+    });
+
+    it("preserves alpha channel values", () => {
+        const src = makeImage(16, 16, (x) => [100, 140, 180, x < 8 ? 128 : 255]);
+        const out = apply(src, [{ type: "adjust", exp: 120, con: 115, sat: 130, temp: 20 }]);
+        assert.equal(pixelAt(out, 2, 2)[3], 128);
+        assert.equal(pixelAt(out, 12, 2)[3], 255);
+    });
+});

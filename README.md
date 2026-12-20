@@ -70,9 +70,6 @@ frotos analyze -i input.jpg
 
 # Output JSON (after applying effects)
 frotos analyze -i input.jpg -e auto --json -o report.json
-
-# Compose with shell tools for batch filtering
-for f in photos/*.jpg; do frotos analyze -i "$f" --json; done | jq -s 'sort_by(-.score) | .[:5] | .[].file'
 ```
 
 ## Effects
@@ -186,4 +183,30 @@ frotos input.jpg out.png \
   -e rotate:angle=90 \
   -e adjust:exp=105,con=110,vib=20 \
   -e scale:value=50
+```
+
+## Batch Processing
+
+`frotos` processes one image per invocation so it composes cleanly with standard shell tools for parallel batch jobs.
+
+### With `xargs`
+
+```bash
+# Edit a folder in parallel (4 workers)
+mkdir -p out
+find photos -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.png' \) -print0 \
+  | xargs -0 -n 1 -P 4 -I {} sh -c 'frotos edit -i "$1" -o "out/$(basename "$1")" -e auto' _ {}
+
+# Analyze a folder in parallel, drop blurry shots, and pick the top 5 with jq
+find photos -maxdepth 1 -type f -iname '*.jpg' -print0 \
+  | xargs -0 -n 1 -P 4 frotos analyze --json -i \
+  | jq -s 'map(select(.sharpness.blurry | not)) | sort_by(-.score) | .[:5] | .[].file'
+```
+
+### With GNU `parallel`
+
+```bash
+mkdir -p out
+parallel --bar 'frotos edit -i {} -o out/{/} -e auto' ::: photos/*.jpg
+parallel 'frotos analyze -i {} --json' ::: photos/*.jpg | jq -s 'sort_by(-.score)'
 ```

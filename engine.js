@@ -102,7 +102,6 @@ function applyAuto(image, strength = 100) {
         const r = src[i];
         const g = src[i + 1];
         const b = src[i + 2];
-        histL[Math.round(0.299 * r + 0.587 * g + 0.114 * b)]++;
         count++;
 
         // Skip clipped pixels for WB estimation
@@ -124,9 +123,23 @@ function applyAuto(image, strength = 100) {
         const avgG = wbSumG / wbCount;
         const avgB = wbSumB / wbCount;
         const avg = (avgR + avgG + avgB) / 3;
-        wbR = clampRange(1 + 0.6 * (avg / Math.max(1, avgR) - 1), 0.85, 1.2);
-        wbG = clampRange(1 + 0.6 * (avg / Math.max(1, avgG) - 1), 0.85, 1.2);
-        wbB = clampRange(1 + 0.6 * (avg / Math.max(1, avgB) - 1), 0.85, 1.2);
+        wbR = clampRange(1 + 0.75 * (avg / Math.max(1, avgR) - 1), 0.65, 1.5);
+        wbG = clampRange(1 + 0.75 * (avg / Math.max(1, avgG) - 1), 0.65, 1.5);
+        wbB = clampRange(1 + 0.75 * (avg / Math.max(1, avgB) - 1), 0.65, 1.5);
+    }
+
+    for (let i = 0; i < src.length; i += 4) {
+        if (src[i + 3] === 0) continue;
+        const sr = src[i];
+        const sg = src[i + 1];
+        const sb = src[i + 2];
+        const lum = 0.299 * sr + 0.587 * sg + 0.114 * sb;
+        const hlFade = lum > 220 ? Math.max(0, 1 - (lum - 220) / 35) : 1;
+        const wr = sr * (1 + (wbR - 1) * hlFade);
+        const wg = sg * (1 + (wbG - 1) * hlFade);
+        const wb = sb * (1 + (wbB - 1) * hlFade);
+        const wL = 0.299 * wr + 0.587 * wg + 0.114 * wb;
+        histL[clamp(Math.round(wL))]++;
     }
 
     const lowL = findPercentile(histL, count, 0.001);
@@ -137,6 +150,7 @@ function applyAuto(image, strength = 100) {
     const whitePt = highL < 247 ? highL + 4 : 255;
     const span = Math.max(1, whitePt - blackPt);
     const toneScale = 255 / span;
+    const chromaScale = clampRange(1 + (toneScale - 1) * 0.15, 1, 1.35);
 
     const midNorm = clampRange((midL - blackPt) / span, 0.05, 0.95);
     const rawGamma = midNorm >= 0.42 && midNorm <= 0.58 ? 1 : Math.log(0.5) / Math.log(midNorm);
@@ -153,19 +167,21 @@ function applyAuto(image, strength = 100) {
         // Keep highlights neutral
         const lum = 0.299 * sr + 0.587 * sg + 0.114 * sb;
         const hlFade = lum > 220 ? Math.max(0, 1 - (lum - 220) / 35) : 1;
-        const effR = 1 + (wbR - 1) * hlFade;
-        const effG = 1 + (wbG - 1) * hlFade;
-        const effB = 1 + (wbB - 1) * hlFade;
+        const wr = sr * (1 + (wbR - 1) * hlFade);
+        const wg = sg * (1 + (wbG - 1) * hlFade);
+        const wb = sb * (1 + (wbB - 1) * hlFade);
+        const wL = 0.299 * wr + 0.587 * wg + 0.114 * wb;
 
-        let r = (sr * effR - blackPt) * toneScale;
-        let g = (sg * effG - blackPt) * toneScale;
-        let b = (sb * effB - blackPt) * toneScale;
-
+        let targetL = clamp((wL - blackPt) * toneScale);
         if (useGamma) {
-            r = 255 * Math.pow(clamp(r) / 255, gamma);
-            g = 255 * Math.pow(clamp(g) / 255, gamma);
-            b = 255 * Math.pow(clamp(b) / 255, gamma);
+            targetL = 255 * Math.pow(targetL / 255, gamma);
         }
+
+        const edgeFade = Math.min(1, targetL / 24, (255 - targetL) / 24);
+        const effChroma = 1 + (chromaScale - 1) * edgeFade;
+        let r = targetL + (wr - wL) * effChroma;
+        let g = targetL + (wg - wL) * effChroma;
+        let b = targetL + (wb - wL) * effChroma;
 
         if (useDither) {
             const d = (((Math.sin(i * 12.9898) * 43758.5453) % 1) + 1) % 1 - 0.5;
@@ -744,6 +760,65 @@ function medianOf(values) {
     return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
+function smoothLumaForTilt(luma, valid, w, h, radius = 3, passes = 2) {
+    const r = Math.max(1, Math.min(radius, Math.floor((Math.min(w, h) - 1) / 2)));
+    let src = luma;
+    let tmp = new Float32Array(w * h);
+    let dst = new Float32Array(w * h);
+
+    for (let pass = 0; pass < passes; pass++) {
+        // Horizontal pass
+        for (let y = 0; y < h; y++) {
+            const row = y * w;
+            for (let x = 0; x < w; x++) {
+                const p = row + x;
+                if (valid[p] === 0) {
+                    tmp[p] = src[p];
+                    continue;
+                }
+                const x0 = Math.max(0, x - r);
+                const x1 = Math.min(w - 1, x + r);
+                let sum = 0;
+                let cnt = 0;
+                for (let xx = x0; xx <= x1; xx++) {
+                    const idx = row + xx;
+                    if (valid[idx]) {
+                        sum += src[idx];
+                        cnt++;
+                    }
+                }
+                tmp[p] = cnt > 0 ? sum / cnt : src[p];
+            }
+        }
+        // Vertical pass
+        for (let y = 0; y < h; y++) {
+            const y0 = Math.max(0, y - r);
+            const y1 = Math.min(h - 1, y + r);
+            for (let x = 0; x < w; x++) {
+                const p = y * w + x;
+                if (valid[p] === 0) {
+                    dst[p] = tmp[p];
+                    continue;
+                }
+                let sum = 0;
+                let cnt = 0;
+                for (let yy = y0; yy <= y1; yy++) {
+                    const idx = yy * w + x;
+                    if (valid[idx]) {
+                        sum += tmp[idx];
+                        cnt++;
+                    }
+                }
+                dst[p] = cnt > 0 ? sum / cnt : tmp[p];
+            }
+        }
+        src = dst;
+        if (pass + 1 < passes) dst = new Float32Array(w * h);
+    }
+
+    return dst;
+}
+
 export function analyze(image, options = {}) {
     const maxDim = options.maxDim ?? 512;
     const { width, height } = image;
@@ -903,6 +978,7 @@ export function analyze(image, options = {}) {
     const angleHist = new Float64Array(BINS);
     let strongWeight = 0;
     let strongCount = 0;
+    const tiltLuma = w >= 5 && h >= 5 ? smoothLumaForTilt(luma, valid, w, h, 3, 2) : luma;
 
     for (let y = 0; y < h; y++) {
         const gyCell = Math.min(GRID - 1, Math.floor((y * GRID) / h));
@@ -943,15 +1019,33 @@ export function analyze(image, options = {}) {
                         -luma[tl] - 2 * luma[tc] - luma[tr] + luma[bl] + 2 * luma[bc] + luma[br];
                     gradMag = Math.hypot(gx, gy);
 
-                    if (gradMag > 25) {
-                        let deg = (Math.atan2(gy, gx) * 180) / Math.PI;
-                        while (deg <= -45) deg += 90;
-                        while (deg > 45) deg -= 90;
-                        strongWeight += gradMag;
-                        strongCount++;
-                        if (deg >= -15 && deg <= 15) {
-                            const bin = clampRange(Math.round((deg + 15) * 2), 0, BINS - 1);
-                            angleHist[bin] += gradMag;
+                    if (w >= 5 && h >= 5 && x >= 2 && x < w - 2 && y >= 2 && y < h - 2) {
+                        const tiltGx =
+                            -tiltLuma[tl] +
+                            tiltLuma[tr] -
+                            2 * tiltLuma[ml] +
+                            2 * tiltLuma[mr] -
+                            tiltLuma[bl] +
+                            tiltLuma[br];
+                        const tiltGy =
+                            -tiltLuma[tl] -
+                            2 * tiltLuma[tc] -
+                            tiltLuma[tr] +
+                            tiltLuma[bl] +
+                            2 * tiltLuma[bc] +
+                            tiltLuma[br];
+                        const tiltMag = Math.hypot(tiltGx, tiltGy);
+
+                        if (tiltMag > 25) {
+                            let deg = (Math.atan2(tiltGy, tiltGx) * 180) / Math.PI;
+                            while (deg <= -45) deg += 90;
+                            while (deg > 45) deg -= 90;
+                            strongWeight += tiltMag;
+                            strongCount++;
+                            if (deg >= -15 && deg <= 15) {
+                                const bin = clampRange(Math.round((deg + 15) * 2), 0, BINS - 1);
+                                angleHist[bin] += tiltMag;
+                            }
                         }
                     }
                 }
@@ -994,8 +1088,8 @@ export function analyze(image, options = {}) {
                     borderSal += pos;
                 }
             }
-            const avgLumCell = lumCnt[cell] > 0 ? lumSum[cell] / lumCnt[cell] : 0;
-            const balW = pos + avgLumCell;
+            const avgLumCell = lumCnt[cell] > 0 ? lumSum[cell] / lumCnt[cell] : meanL;
+            const balW = pos + Math.abs(avgLumCell - meanL) * 0.5;
             if (gxCell < midCol) leftWeight += balW;
             else if (gxCell > midCol) rightWeight += balW;
             else {
