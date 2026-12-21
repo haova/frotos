@@ -339,6 +339,52 @@ body {
     gap: var(--spacing-1);
 }
 
+.curve-editor {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-2);
+}
+
+.curve-channels {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: var(--spacing-1);
+}
+
+.curve-channel-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--spacing-1);
+}
+
+.curve-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-full);
+    flex-shrink: 0;
+}
+
+.curve-canvas {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    background: var(--color-hist-bg);
+    border: var(--size-border) solid var(--color-border);
+    border-radius: var(--radius-md);
+    display: block;
+    touch-action: none;
+    cursor: crosshair;
+}
+
+.curve-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-1);
+    color: var(--color-muted);
+    font-size: var(--font-size-xs);
+}
+
 .wide-section {
     width: 100%;
     height: var(--size-filmstrip);

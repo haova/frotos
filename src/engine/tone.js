@@ -226,3 +226,173 @@ export function applyAdjust(
 
     return { width, height, data };
 }
+
+export function parseCurvePoints(raw) {
+    if (raw == null) return null;
+    const pts = [];
+
+    if (Array.isArray(raw)) {
+        for (const item of raw) {
+            let x;
+            let y;
+            if (Array.isArray(item) && item.length >= 2) {
+                x = finiteNum(item[0], NaN);
+                y = finiteNum(item[1], NaN);
+            } else if (item && typeof item === "object") {
+                x = finiteNum(item.x, NaN);
+                y = finiteNum(item.y, NaN);
+            } else {
+                continue;
+            }
+            if (Number.isFinite(x) && Number.isFinite(y)) {
+                pts.push([clamp(x), clamp(y)]);
+            }
+        }
+    } else if (typeof raw === "string") {
+        const trimmed = raw.trim();
+        if (!trimmed) return null;
+        const tokens = trimmed.includes(";")
+            ? trimmed.split(/;+/)
+            : trimmed.split(/[/\s]+/);
+        for (const tok of tokens) {
+            if (!tok) continue;
+            const sep = tok.includes(":") ? ":" : tok.includes("/") ? "/" : null;
+            if (!sep) continue;
+            const parts = tok.split(sep);
+            if (parts.length !== 2) continue;
+            const x = finiteNum(parts[0], NaN);
+            const y = finiteNum(parts[1], NaN);
+            if (Number.isFinite(x) && Number.isFinite(y)) {
+                pts.push([clamp(x), clamp(y)]);
+            }
+        }
+    } else {
+        return null;
+    }
+
+    if (pts.length < 2) return null;
+
+    pts.sort((a, b) => a[0] - b[0]);
+    const dedup = [];
+    for (const p of pts) {
+        if (dedup.length > 0 && dedup[dedup.length - 1][0] === p[0]) {
+            dedup[dedup.length - 1] = p;
+        } else {
+            dedup.push(p);
+        }
+    }
+    return dedup.length >= 2 ? dedup : null;
+}
+
+export function buildCurveLut(points) {
+    const lut = new Uint8Array(256);
+    const pts = parseCurvePoints(points);
+
+    if (!pts || pts.length < 2) {
+        for (let i = 0; i < 256; i++) lut[i] = i;
+        return lut;
+    }
+
+    const n = pts.length;
+    const dx = new Float64Array(n - 1);
+    const m = new Float64Array(n - 1);
+    for (let k = 0; k < n - 1; k++) {
+        dx[k] = pts[k + 1][0] - pts[k][0];
+        m[k] = (pts[k + 1][1] - pts[k][1]) / dx[k];
+    }
+
+    const t = new Float64Array(n);
+    t[0] = m[0];
+    t[n - 1] = m[n - 2];
+    for (let k = 1; k < n - 1; k++) {
+        if (m[k - 1] * m[k] <= 0) {
+            t[k] = 0;
+        } else {
+            const w1 = 2 * dx[k] + dx[k - 1];
+            const w2 = dx[k] + 2 * dx[k - 1];
+            t[k] = (w1 + w2) / (w1 / m[k - 1] + w2 / m[k]);
+        }
+    }
+
+    for (let k = 0; k < n - 1; k++) {
+        if (m[k] === 0) {
+            t[k] = 0;
+            t[k + 1] = 0;
+        } else {
+            const a = t[k] / m[k];
+            const b = t[k + 1] / m[k];
+            const s = a * a + b * b;
+            if (s > 9) {
+                const tau = 3 / Math.sqrt(s);
+                t[k] = tau * a * m[k];
+                t[k + 1] = tau * b * m[k];
+            }
+        }
+    }
+
+    let seg = 0;
+    const xFirst = pts[0][0];
+    const yFirst = clamp(Math.round(pts[0][1]));
+    const xLast = pts[n - 1][0];
+    const yLast = clamp(Math.round(pts[n - 1][1]));
+
+    for (let x = 0; x < 256; x++) {
+        if (x <= xFirst) {
+            lut[x] = yFirst;
+        } else if (x >= xLast) {
+            lut[x] = yLast;
+        } else {
+            while (seg < n - 2 && x > pts[seg + 1][0]) seg++;
+            const h = dx[seg];
+            const u = (x - pts[seg][0]) / h;
+            const u2 = u * u;
+            const u3 = u2 * u;
+            const h00 = 2 * u3 - 3 * u2 + 1;
+            const h10 = u3 - 2 * u2 + u;
+            const h01 = -2 * u3 + 3 * u2;
+            const h11 = u3 - u2;
+            const y = h00 * pts[seg][1] + h10 * h * t[seg] + h01 * pts[seg + 1][1] + h11 * h * t[seg + 1];
+            lut[x] = clamp(Math.round(y));
+        }
+    }
+
+    return lut;
+}
+
+function isIdentityLut(lut) {
+    for (let i = 0; i < 256; i++) {
+        if (lut[i] !== i) return false;
+    }
+    return true;
+}
+
+export function applyCurve(image, rgb, r, g, b) {
+    const lutRGB = buildCurveLut(rgb);
+    const rawR = buildCurveLut(r);
+    const rawG = buildCurveLut(g);
+    const rawB = buildCurveLut(b);
+
+    if (isIdentityLut(lutRGB) && isIdentityLut(rawR) && isIdentityLut(rawG) && isIdentityLut(rawB)) {
+        return image;
+    }
+
+    const lutR = new Uint8Array(256);
+    const lutG = new Uint8Array(256);
+    const lutB = new Uint8Array(256);
+    for (let v = 0; v < 256; v++) {
+        lutR[v] = lutRGB[rawR[v]];
+        lutG[v] = lutRGB[rawG[v]];
+        lutB[v] = lutRGB[rawB[v]];
+    }
+
+    const { width, height, data: src } = image;
+    const data = new Uint8ClampedArray(src.length);
+    for (let i = 0; i < src.length; i += 4) {
+        data[i] = lutR[src[i]];
+        data[i + 1] = lutG[src[i + 1]];
+        data[i + 2] = lutB[src[i + 2]];
+        data[i + 3] = src[i + 3];
+    }
+
+    return { width, height, data };
+}

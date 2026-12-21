@@ -191,6 +191,22 @@ Apply color and tone adjustments in a single floating-point pass.
 frotos input.jpg out.png -e adjust:exp=110,con=115,sat=120,temp=15
 ```
 
+### `curve`
+
+Apply monotone cubic spline tone curves to the master RGB and/or individual R, G, B channels.
+
+| Parameter | Default       | Description                                               |
+| --------- | ------------- | --------------------------------------------------------- |
+| `rgb`     | `0:0/255:255` | Master RGB curve control points (`x:y/x:y/...`, `0`-`255`)|
+| `r`       | `0:0/255:255` | Red channel curve control points                          |
+| `g`       | `0:0/255:255` | Green channel curve control points                        |
+| `b`       | `0:0/255:255` | Blue channel curve control points                         |
+
+```bash
+frotos -i input.jpg -o out.png -e curve:rgb=0:0/64:48/192:208/255:255
+frotos -i input.jpg -o out.png -e curve:rgb=0:24/64:62/192:198/255:244,b=0:15/255:245
+```
+
 ## Chaining Multiple Effects
 
 ```bash

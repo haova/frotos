@@ -32,6 +32,7 @@ const loadedFiles = [];
 let selectedId = null;
 let activeTool = null;
 let activeLayerIndex = -1;
+let activeCurveChannel = "rgb";
 let isShowingOriginal = false;
 let isAutoInsertedLayer = false;
 
@@ -229,6 +230,7 @@ async function openTool(type, layerIndex = -1) {
 
     activeTool = type;
     activeLayerIndex = idx;
+    if (type === "curve") activeCurveChannel = "rgb";
     renderSelection();
 
     if (addedDefault && (type === "auto" || type === "blur" || type === "grain")) {
@@ -341,6 +343,19 @@ function showToolPanel(item) {
             activeLayerIndex = -1;
             renderSelection();
             await applyPipeline(target, { persist: true });
+        },
+        activeCurveChannel,
+        onCurveChannelChange: (ch) => {
+            activeCurveChannel = ch;
+            showToolPanel(item);
+        },
+        onCurveInput: (target) => {
+            isAutoInsertedLayer = false;
+            applyPipeline(target, { persist: false });
+        },
+        onCurveCommit: (target) => {
+            isAutoInsertedLayer = false;
+            applyPipeline(target, { persist: true });
         }
     });
     if (!rendered) {

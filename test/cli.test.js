@@ -210,6 +210,23 @@ describe("frotos CLI edit/hist/compare", () => {
         }
         assert.ok(rightSum / count > leftSum / count, `expected right half brighter than left half`);
     });
+
+    it("applies tone curve effect via CLI flags", async () => {
+        const outPath = join(tmpDir, "curve.png");
+        const res = runCli([
+            "edit",
+            "-i",
+            inputPng,
+            "-o",
+            outPath,
+            "-e",
+            "curve:rgb=0:0/128:165/255:255,b=0:15/255:245",
+        ]);
+        assert.equal(res.status, 0, res.stderr);
+        const img = await loadImage(outPath);
+        assert.equal(img.width, SRC_W);
+        assert.equal(img.height, SRC_H);
+    });
 });
 
 describe("frotos CLI analyze", () => {

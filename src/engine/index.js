@@ -1,5 +1,5 @@
 import { applyCrop, applyRotate, applyScale } from "./geometry.js";
-import { applyAdjust, applyAuto } from "./tone.js";
+import { applyAdjust, applyAuto, applyCurve } from "./tone.js";
 import { applyBlur, applyDetail, applyGrain } from "./filters.js";
 
 export { analyze, hammingDistance } from "./analyze.js";
@@ -44,6 +44,9 @@ export function apply(image, effects = []) {
                     effect.bl,
                     effect.vib
                 );
+                break;
+            case "curve":
+                current = applyCurve(current, effect.rgb, effect.r, effect.g, effect.b);
                 break;
         }
     }

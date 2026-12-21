@@ -1,4 +1,5 @@
 import { EFFECT_SPECS } from "./specs.js";
+import { renderCurveEditor } from "./curve-editor.js";
 
 export function syncCropInputs(sidebar, layer) {
     if (!sidebar) return;
@@ -24,7 +25,11 @@ export function renderToolPanel({
     onControlInput,
     onControlChange,
     onResetLayer,
-    onRemoveLayer
+    onRemoveLayer,
+    activeCurveChannel = "rgb",
+    onCurveChannelChange,
+    onCurveInput,
+    onCurveCommit
 }) {
     if (!sidebar || !item || !activeTool) return false;
     const spec = EFFECT_SPECS[activeTool];
@@ -112,6 +117,18 @@ export function renderToolPanel({
 
         ratioRow.append(ratioLabel, presetRow, ratioInput);
         panel.appendChild(ratioRow);
+    }
+
+    if (activeTool === "curve") {
+        renderCurveEditor({
+            container: panel,
+            item,
+            layer,
+            activeChannel: activeCurveChannel,
+            onChannelChange: (ch) => onCurveChannelChange?.(ch),
+            onInput: () => onCurveInput?.(item, layer),
+            onCommit: () => onCurveCommit?.(item, layer)
+        });
     }
 
     for (const ctrl of spec.controls) {

@@ -54,6 +54,7 @@ describe("apply general contracts", () => {
             { type: "auto", strength: 80 },
             { type: "detail", tex: 25, clar: 15 },
             { type: "adjust", exp: 110, con: 115, temp: 10, vib: 20 },
+            { type: "curve", rgb: "0:0/64:48/192:208/255:255", b: "0:15/255:245" },
             { type: "grain", amount: 30, size: 25, roughness: 50, color: 20 },
         ];
         const a = apply(cloneImage(src), chain);
@@ -73,6 +74,7 @@ describe("apply general contracts", () => {
             { type: "detail", tex: 30, clar: 30 },
             { type: "grain", amount: 30, size: 25, roughness: 50, color: 20 },
             { type: "adjust", exp: 120, con: 115, sat: 120, vib: 30 },
+            { type: "curve", rgb: "0:0/64:48/192:208/255:255", b: "0:15/255:245" },
         ];
         const edgeImages = [
             makeSolid(1, 1, 100, 120, 140, 255),
@@ -106,6 +108,7 @@ describe("apply general contracts", () => {
             { type: "detail", tex: 40, clar: 40 },
             { type: "grain", amount: 30, size: 25, roughness: 50, color: 20 },
             { type: "adjust", exp: 130, con: 120, sat: 140, temp: 25, tint: -15, vib: 30 },
+            { type: "curve", rgb: "0:0/64:48/192:208/255:255", b: "0:15/255:245" },
         ];
 
         for (const effect of effectCases) {
@@ -705,5 +708,73 @@ describe("adjust effect", () => {
             },
         ]);
         assert.deepEqual(Array.from(out.data), Array.from(src.data));
+    });
+});
+
+describe("curve effect", () => {
+    it("is a no-op with default or identity curves", () => {
+        const src = makeImage(40, 30, (x, y) => [x * 6, y * 8, (x + y) * 3, 255]);
+        assert.deepEqual(Array.from(apply(src, [{ type: "curve" }]).data), Array.from(src.data));
+        assert.deepEqual(
+            Array.from(apply(src, [{ type: "curve", rgb: "0:0/255:255", r: "0:0/255:255", g: "0:0/255:255", b: "0:0/255:255" }]).data),
+            Array.from(src.data)
+        );
+    });
+
+    it("inverts all color channels with rgb invert curve", () => {
+        const src = makeImage(32, 16, (x, y) => [x * 8, y * 16, 90, 255]);
+        const out = apply(src, [{ type: "curve", rgb: "0:255/255:0" }]);
+        for (let i = 0; i < src.data.length; i += 4) {
+            assert.equal(out.data[i], 255 - src.data[i]);
+            assert.equal(out.data[i + 1], 255 - src.data[i + 1]);
+            assert.equal(out.data[i + 2], 255 - src.data[i + 2]);
+            assert.equal(out.data[i + 3], 255);
+        }
+    });
+
+    it("applies S-curve contrast while preserving endpoints", () => {
+        const ramp = makeImage(256, 1, (x) => [x, x, x, 255]);
+        const out = apply(ramp, [{ type: "curve", rgb: "0:0/64:48/192:208/255:255" }]);
+        assert.equal(pixelAt(out, 0, 0)[0], 0);
+        assert.equal(pixelAt(out, 255, 0)[0], 255);
+        assert.ok(pixelAt(out, 64, 0)[0] < 64);
+        assert.ok(pixelAt(out, 192, 0)[0] > 192);
+        assert.ok(lumaStdDev(out) > lumaStdDev(ramp));
+    });
+
+    it("stays monotone without overshooting on flat plateaus", () => {
+        const ramp = makeImage(256, 1, (x) => [x, x, x, 255]);
+        const out = apply(ramp, [{ type: "curve", rgb: "0:30/64:30/255:255" }]);
+        for (let x = 0; x < 256; x++) {
+            assert.ok(pixelAt(out, x, 0)[0] >= 30, `overshoot below plateau at x=${x}: ${pixelAt(out, x, 0)[0]}`);
+        }
+    });
+
+    it("applies per-channel curves independently and composes with rgb", () => {
+        const src = makeSolid(10, 10, 100, 100, 100, 255);
+        const redOnly = apply(src, [{ type: "curve", r: "0:0/100:180/255:255" }]);
+        assert.equal(pixelAt(redOnly, 0, 0)[0], 180);
+        assert.equal(pixelAt(redOnly, 0, 0)[1], 100);
+        assert.equal(pixelAt(redOnly, 0, 0)[2], 100);
+
+        const composed = apply(src, [{ type: "curve", rgb: "0:255/255:0", b: "0:0/100:160/255:255" }]);
+        assert.deepEqual(pixelAt(composed, 0, 0), [155, 155, 95, 255]);
+    });
+
+    it("accepts slash, semicolon, and array control point formats identically", () => {
+        const src = makeImage(64, 1, (x) => [x * 4, x * 4, x * 4, 255]);
+        const slash = apply(src, [{ type: "curve", rgb: "0:0/64:40/192:220/255:255" }]);
+        const semi = apply(src, [{ type: "curve", rgb: "0:0;64:40;192:220;255:255" }]);
+        const arr = apply(src, [{ type: "curve", rgb: [[0, 0], [64, 40], [192, 220], [255, 255]] }]);
+        assert.deepEqual(Array.from(semi.data), Array.from(slash.data));
+        assert.deepEqual(Array.from(arr.data), Array.from(slash.data));
+    });
+
+    it("falls back safely to identity on malformed inputs and preserves alpha", () => {
+        const src = makeImage(16, 16, (x) => [100, 140, 180, x < 8 ? 128 : 255]);
+        const out = apply(src, [{ type: "curve", rgb: "bad", r: "10:20", g: [], b: null }]);
+        assert.deepEqual(Array.from(out.data), Array.from(src.data));
+        assert.equal(pixelAt(out, 2, 2)[3], 128);
+        assert.equal(pixelAt(out, 12, 2)[3], 255);
     });
 });

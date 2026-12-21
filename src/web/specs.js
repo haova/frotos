@@ -75,6 +75,16 @@ export const EFFECT_SPECS = {
             { key: "vib", label: "Vibrance", min: -100, max: 100, default: 0, unit: "%" }
         ]
     },
+    curve: {
+        label: "Curve",
+        defaults: {
+            rgb: "0:0/255:255",
+            r: "0:0/255:255",
+            g: "0:0/255:255",
+            b: "0:0/255:255"
+        },
+        controls: []
+    },
     detail: {
         label: "Detail",
         defaults: { tex: 0, clar: 0 },
@@ -137,6 +147,9 @@ export function isLayerNoop(layer) {
     if (layer.type === "auto") return layer.strength === 0;
     if (layer.type === "blur") return layer.radius === 0;
     if (layer.type === "grain") return layer.amount === 0;
+    if (layer.type === "curve") {
+        return ["rgb", "r", "g", "b"].every((ch) => !layer[ch] || layer[ch] === "0:0/255:255");
+    }
     return Object.entries(spec.defaults).every(([k, v]) => layer[k] === v);
 }
 
@@ -146,6 +159,16 @@ export function formatLayerSummary(layer) {
     if (layer.type === "crop") {
         const base = `x:${layer.x}% y:${layer.y}% w:${layer.width}% h:${layer.height}%`;
         return layer.ratio ? `${base} (${layer.ratio})` : base;
+    }
+    if (layer.type === "curve") {
+        const parts = [];
+        for (const ch of ["rgb", "r", "g", "b"]) {
+            const val = layer[ch];
+            if (!val || val === "0:0/255:255") continue;
+            const count = val.split(/[;/\s]+/).filter(Boolean).length;
+            parts.push(`${ch.toUpperCase()} (${count} pts)`);
+        }
+        return parts.length > 0 ? parts.join(", ") : "Linear";
     }
     const changed = spec.controls
         .filter((c) => layer[c.key] !== c.default)
