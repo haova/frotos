@@ -227,6 +227,61 @@ describe("frotos CLI edit/hist/compare", () => {
         assert.equal(img.width, SRC_W);
         assert.equal(img.height, SRC_H);
     });
+
+    it("hides histogram overlays by default and shows 1 for edit / 2 for compare with -d hist", async () => {
+        const editPlain = join(tmpDir, "edit-plain.png");
+        const editHist = join(tmpDir, "edit-hist.png");
+        assert.equal(runCli(["edit", "-i", inputPng, "-o", editPlain]).status, 0);
+        assert.equal(runCli(["edit", "-i", inputPng, "-o", editHist, "-d", "hist"]).status, 0);
+
+        const loadPixels = async (path) => {
+            const img = await loadImage(path);
+            const canvas = createCanvas(img.width, img.height);
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0);
+            return ctx.getImageData(0, 0, img.width, img.height);
+        };
+
+        const diffRegion = (a, b, x0, y0, x1, y1) => {
+            let diff = 0;
+            for (let y = y0; y < y1; y++) {
+                for (let x = x0; x < x1; x++) {
+                    const ai = (y * a.width + x) * 4;
+                    const bi = (y * b.width + x) * 4;
+                    diff +=
+                        Math.abs(a.data[ai] - b.data[bi]) +
+                        Math.abs(a.data[ai + 1] - b.data[bi + 1]) +
+                        Math.abs(a.data[ai + 2] - b.data[bi + 2]);
+                }
+            }
+            return diff;
+        };
+
+        const pPlain = await loadPixels(editPlain);
+        const pHist = await loadPixels(editHist);
+        assert.ok(diffRegion(pPlain, pHist, SRC_W - 70, SRC_H - 40, SRC_W - 10, SRC_H - 10) > 100);
+        assert.equal(diffRegion(pPlain, pHist, 0, 0, 40, 40), 0);
+
+        const cmpNoHist = join(tmpDir, "cmp-no-hist.png");
+        const cmpWithHist = join(tmpDir, "cmp-with-hist.png");
+        assert.equal(runCli(["compare", "-i", inputPng, "-o", cmpNoHist]).status, 0);
+        assert.equal(runCli(["compare", "-i", inputPng, "-o", cmpWithHist, "--debug", "hist"]).status, 0);
+
+        const cPlain = await loadPixels(cmpNoHist);
+        const cHist = await loadPixels(cmpWithHist);
+        assert.equal(diffRegion(cPlain, pPlain, SRC_W - 70, SRC_H - 40, SRC_W - 10, SRC_H - 10), 0);
+        assert.ok(diffRegion(cPlain, cHist, SRC_W - 70, SRC_H - 40, SRC_W - 10, SRC_H - 10) > 100);
+        assert.ok(diffRegion(cPlain, cHist, SRC_W * 2 - 70, SRC_H - 40, SRC_W * 2 - 10, SRC_H - 10) > 100);
+    });
+
+    it("supports -e rotate:auto=true and -d face flags via YuNet", async () => {
+        const outPath = join(tmpDir, "auto-rotate-face.png");
+        const res = runCli(["edit", "-i", inputPng, "-o", outPath, "-e", "rotate:auto=true", "-d", "hist,face"]);
+        assert.equal(res.status, 0, res.stderr);
+        const img = await loadImage(outPath);
+        assert.equal(img.width, SRC_W);
+        assert.equal(img.height, SRC_H);
+    });
 });
 
 describe("frotos CLI analyze", () => {

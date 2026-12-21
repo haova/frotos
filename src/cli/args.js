@@ -1,5 +1,5 @@
 export const USAGE =
-    "Usage: frotos [edit|compare|hist|analyze] -i <input-image> [-o <output>] [-e <type>:<k>=<v>,...] [--json]";
+    "Usage: frotos [edit|compare|hist|analyze] -i <input-image> [-o <output>] [-e <type>:<k>=<v>,...] [-d hist,face] [--json]";
 
 export function parseEffect(spec) {
     const colonIdx = spec.indexOf(":");
@@ -11,8 +11,14 @@ export function parseEffect(spec) {
             if (!pair) continue;
             const [k, v] = pair.split("=");
             if (k && v !== undefined) {
-                const num = Number(v);
-                effect[k] = Number.isNaN(num) ? v : num;
+                if (v === "true") {
+                    effect[k] = true;
+                } else if (v === "false") {
+                    effect[k] = false;
+                } else {
+                    const num = Number(v);
+                    effect[k] = Number.isNaN(num) ? v : num;
+                }
             }
         }
     }
@@ -33,6 +39,7 @@ export function parseArgs(argv) {
     let outputJson = false;
     const positional = [];
     const effects = [];
+    const debug = new Set();
 
     for (let i = startIdx; i < argv.length; i++) {
         const arg = argv[i];
@@ -42,6 +49,11 @@ export function parseArgs(argv) {
             outputPath = argv[++i];
         } else if (arg === "-e" && argv[i + 1] !== undefined) {
             effects.push(parseEffect(argv[++i]));
+        } else if ((arg === "-d" || arg === "--debug") && argv[i + 1] !== undefined) {
+            for (const flag of argv[++i].split(",")) {
+                const trimmed = flag.trim().toLowerCase();
+                if (trimmed) debug.add(trimmed);
+            }
         } else if (command === "analyze" && arg === "--json") {
             outputJson = true;
         } else {
@@ -52,5 +64,5 @@ export function parseArgs(argv) {
     inputPath = inputPath ?? positional[0];
     outputPath = outputPath ?? positional[1] ?? (command === "analyze" ? undefined : "output.png");
 
-    return { command, inputPath, outputPath, outputJson, effects };
+    return { command, inputPath, outputPath, outputJson, effects, debug };
 }

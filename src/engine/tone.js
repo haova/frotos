@@ -99,7 +99,8 @@ export function applyAuto(image, strength = 100) {
     const rawGamma = midNorm >= 0.42 && midNorm <= 0.58 ? 1 : Math.log(0.5) / Math.log(midNorm);
     const gamma = clampRange(rawGamma, 0.85, 1.2);
     const useGamma = Math.abs(gamma - 1) > 0.01;
-    const useDither = toneScale > 1.02 || useGamma;
+    const useWB = Math.abs(wbR - 1) > 0.01 || Math.abs(wbG - 1) > 0.01 || Math.abs(wbB - 1) > 0.01;
+    const useDither = toneScale > 1.02 || useGamma || useWB;
 
     const data = new Uint8ClampedArray(src.length);
     for (let i = 0; i < src.length; i += 4) {
@@ -127,7 +128,9 @@ export function applyAuto(image, strength = 100) {
         let b = targetL + (wb - wL) * effChroma;
 
         if (useDither) {
-            const d = (((Math.sin(i * 12.9898) * 43758.5453) % 1) + 1) % 1 - 0.5;
+            const u1 = (((Math.sin(i * 12.9898) * 43758.5453) % 1) + 1) % 1;
+            const u2 = (((Math.sin((i + 1) * 78.233) * 43758.5453) % 1) + 1) % 1;
+            const d = u1 - u2;
             r += d;
             g += d;
             b += d;
