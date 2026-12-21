@@ -31,10 +31,100 @@ export function imageToCanvas(image) {
     return canvas;
 }
 
-export function canvasToBlob(canvas, type) {
+export function canvasToBlob(canvas, type, quality) {
     return new Promise((resolve) => {
-        canvas.toBlob((blob) => resolve(blob), type || "image/png");
+        if (quality !== undefined && (type === "image/jpeg" || type === "image/webp")) {
+            canvas.toBlob((blob) => resolve(blob), type, quality);
+        } else {
+            canvas.toBlob((blob) => resolve(blob), type || "image/png");
+        }
     });
+}
+
+export async function createThumbnailBlob(source, maxDim = 240) {
+    let srcW = 0;
+    let srcH = 0;
+    let drawSource = null;
+    let closeBitmap = false;
+
+    if (source instanceof Blob) {
+        drawSource = await createImageBitmap(source);
+        srcW = drawSource.width;
+        srcH = drawSource.height;
+        closeBitmap = true;
+    } else if (source && source.data && source.width && source.height) {
+        drawSource = imageToCanvas(source);
+        srcW = source.width;
+        srcH = source.height;
+    } else {
+        return null;
+    }
+
+    const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+    const dstW = Math.max(1, Math.round(srcW * scale));
+    const dstH = Math.max(1, Math.round(srcH * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = dstW;
+    canvas.height = dstH;
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(drawSource, 0, 0, dstW, dstH);
+    if (closeBitmap) drawSource.close();
+
+    return {
+        blob: await canvasToBlob(canvas, "image/jpeg", 0.78),
+        width: srcW,
+        height: srcH
+    };
+}
+
+export class LRUImageCache {
+    constructor(maxEntries = 6) {
+        this.maxEntries = maxEntries;
+        this.map = new Map();
+    }
+
+    get(key) {
+        if (!this.map.has(key)) return null;
+        const val = this.map.get(key);
+        this.map.delete(key);
+        this.map.set(key, val);
+        return val;
+    }
+
+    ensure(key) {
+        let entry = this.get(key);
+        if (!entry) {
+            entry = { origImage: null, renderedImage: null, origPromise: null };
+            this.map.set(key, entry);
+        }
+        return entry;
+    }
+
+    delete(key) {
+        this.map.delete(key);
+    }
+
+    clear() {
+        this.map.clear();
+    }
+
+    evict(pinnedKey = null) {
+        if (this.map.size <= this.maxEntries) return;
+        for (const key of this.map.keys()) {
+            if (this.map.size <= this.maxEntries) break;
+            if (key === pinnedKey) continue;
+            this.map.delete(key);
+        }
+    }
+
+    set(key, patch, pinnedKey = null) {
+        const entry = this.ensure(key);
+        Object.assign(entry, patch);
+        this.evict(pinnedKey);
+        return entry;
+    }
 }
 
 export function drawHistogram(canvas, image) {

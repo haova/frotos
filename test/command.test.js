@@ -64,4 +64,19 @@ describe("web CLI command export", () => {
             }
         }
     });
+
+    it("skips disabled layers and formats crop:auto with optional ratio", () => {
+        const layers = [
+            { ...createLayer("blur", { radius: 10 }), enabled: false },
+            { ...createLayer("crop", { ratio: "4/3" }), auto: true },
+            { ...createLayer("crop"), auto: true },
+            { ...createLayer("rotate"), auto: true }
+        ];
+        assert.equal(
+            formatCliCommand("shot.png", layers, "image/png"),
+            "frotos -i shot.png -o shot-edited.png -e crop:auto,ratio=4/3 -e crop:auto -e rotate:auto"
+        );
+        const parsedRot = parseEffect(formatEffectArg({ ...createLayer("rotate"), auto: true }));
+        assert.deepEqual(parsedRot, { type: "rotate", auto: true });
+    });
 });

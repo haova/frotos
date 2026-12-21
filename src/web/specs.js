@@ -2,6 +2,31 @@ import { parseRatio } from "../engine/math.js";
 
 export { parseRatio };
 
+export const EFFECT_ORDER = [
+    "crop",
+    "rotate",
+    "scale",
+    "balance",
+    "adjust",
+    "curve",
+    "detail",
+    "blur",
+    "grain"
+];
+
+export const SCALE_PRESETS = [25, 50, 75, 100, 150, 200];
+
+export const ADJUST_GROUPS = [
+    {
+        label: "Light",
+        keys: ["exp", "con", "hl", "sh", "wh", "bl"]
+    },
+    {
+        label: "Color",
+        keys: ["temp", "tint", "vib", "sat"]
+    }
+];
+
 export const EXT_BY_MIME = {
     "image/png": ".png",
     "image/jpeg": ".jpg",
@@ -25,7 +50,7 @@ export const EFFECT_SPECS = {
         label: "Scale",
         defaults: { value: 100 },
         controls: [
-            { key: "value", label: "Scale", min: 10, max: 200, default: 100, unit: "%" }
+            { key: "value", label: "Scale", min: 10, max: 400, default: 100, unit: "%" }
         ]
     },
     rotate: {
@@ -117,6 +142,8 @@ export function createLayer(type, overrides = {}) {
     return { type, ...spec.defaults, ...overrides };
 }
 
+const LAYER_META_KEYS = ["id", "enabled", "pinId", "pinVersion", "auto", "collapsed", "autoResolved"];
+
 export function parseEffects(raw) {
     let parsed = raw;
     if (typeof raw === "string") {
@@ -129,13 +156,22 @@ export function parseEffects(raw) {
     if (!Array.isArray(parsed)) return [];
     return parsed
         .filter((ef) => ef && EFFECT_SPECS[ef.type])
-        .map((ef) => createLayer(ef.type, ef));
+        .map((ef) => {
+            const layer = createLayer(ef.type, ef);
+            for (const key of LAYER_META_KEYS) {
+                if (ef[key] !== undefined && !(key in layer)) {
+                    layer[key] = ef[key];
+                }
+            }
+            return layer;
+        });
 }
 
 export function isLayerNoop(layer) {
     const spec = EFFECT_SPECS[layer.type];
     if (!spec) return true;
     if (layer.type === "crop") {
+        if (layer.auto === true) return false;
         return (
             layer.x === 0 &&
             layer.y === 0 &&
@@ -144,6 +180,7 @@ export function isLayerNoop(layer) {
             !layer.ratio
         );
     }
+    if (layer.type === "rotate" && layer.auto === true) return false;
     if (layer.type === "balance") return layer.strength === 0;
     if (layer.type === "blur") return layer.radius === 0;
     if (layer.type === "grain") return layer.amount === 0;
@@ -157,8 +194,14 @@ export function formatLayerSummary(layer) {
     const spec = EFFECT_SPECS[layer.type];
     if (!spec) return "";
     if (layer.type === "crop") {
+        if (layer.auto === true) {
+            return layer.ratio ? `Auto (${layer.ratio})` : "Auto";
+        }
         const base = `x:${layer.x}% y:${layer.y}% w:${layer.width}% h:${layer.height}%`;
         return layer.ratio ? `${base} (${layer.ratio})` : base;
+    }
+    if (layer.type === "rotate" && layer.auto === true) {
+        return `Auto (${layer.angle}°)`;
     }
     if (layer.type === "curve") {
         const parts = [];
@@ -185,11 +228,16 @@ function quoteShellArg(value) {
 }
 
 export function formatEffectArg(layer) {
-    if (!layer || !EFFECT_SPECS[layer.type] || isLayerNoop(layer)) return null;
+    if (!layer || !EFFECT_SPECS[layer.type] || layer.enabled === false || isLayerNoop(layer)) return null;
     const spec = EFFECT_SPECS[layer.type];
     const params = [];
 
-    if (layer.type === "curve") {
+    if (layer.type === "crop" && layer.auto === true) {
+        params.push("auto");
+        if (layer.ratio) params.push(`ratio=${layer.ratio}`);
+    } else if (layer.type === "rotate" && layer.auto === true) {
+        params.push("auto");
+    } else if (layer.type === "curve") {
         for (const ch of ["rgb", "r", "g", "b"]) {
             const val = layer[ch];
             if (val && val !== "0:0/255:255") {
