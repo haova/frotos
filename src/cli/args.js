@@ -1,5 +1,5 @@
 export const USAGE =
-    "Usage: frotos [edit|compare|hist|analyze] -i <input-image> [-o <output>] [-e <type>:<k>=<v>,...] [-d hist,face] [--json]";
+    "Usage: frotos [edit|compare|hist|analyze] -i <input-image> [-o <output>] [-e <type>:<k>=<v>,...] [-d hist,face,crop] [--json]";
 
 export function parseEffect(spec) {
     const colonIdx = spec.indexOf(":");
@@ -9,16 +9,21 @@ export function parseEffect(spec) {
         const paramsStr = spec.slice(colonIdx + 1);
         for (const pair of paramsStr.split(",")) {
             if (!pair) continue;
-            const [k, v] = pair.split("=");
-            if (k && v !== undefined) {
-                if (v === "true") {
-                    effect[k] = true;
-                } else if (v === "false") {
-                    effect[k] = false;
-                } else {
-                    const num = Number(v);
-                    effect[k] = Number.isNaN(num) ? v : num;
-                }
+            const eqIdx = pair.indexOf("=");
+            if (eqIdx === -1) {
+                effect[pair] = true;
+                continue;
+            }
+            const k = pair.slice(0, eqIdx);
+            const v = pair.slice(eqIdx + 1);
+            if (!k) continue;
+            if (v === "true") {
+                effect[k] = true;
+            } else if (v === "false") {
+                effect[k] = false;
+            } else {
+                const num = Number(v);
+                effect[k] = Number.isNaN(num) ? v : num;
             }
         }
     }

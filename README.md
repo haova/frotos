@@ -26,7 +26,7 @@ frotos [command] -i <input-image> [-o <output-image>] [-e <type>:<key>=<value>,.
 
 - `command`: Optional subcommand (`edit`, `compare`, `hist`, or `analyze`). Defaults to `edit`.
   - `edit`: Apply effects and write the edited image.
-  - `compare`: Place the original image (left, with any `crop`/`rotate`/`scale` applied) and edited image (right) side-by-side.
+  - `compare`: Place the original image (left, with any `rotate`/`scale` applied) and edited image (right) side-by-side.
   - `hist`: Render an RGB histogram chart (`1024x512`) of the image (after any `-e` effects).
   - `analyze`: Compute pure-JS technical quality, composition heuristics, and perceptual dHash for an image.
 - `-i <input-image>`: Path to the source image (required).
@@ -34,9 +34,9 @@ frotos [command] -i <input-image> [-o <output-image>] [-e <type>:<key>=<value>,.
 - `-e <type>:<key>=<value>,...`: Add an effect layer. Can be passed multiple times; effects are applied in the exact order given.
 
 ```bash
-frotos -i input.jpg -o out.png -e auto
+frotos -i input.jpg -o out.png -e balance
 frotos edit -i input.jpg -o out.png -e crop:x=10,y=10,width=80
-frotos compare -i input.jpg -o compare.png -e auto -e adjust:con=115,temp=10
+frotos compare -i input.jpg -o compare.png -e balance -e adjust:con=115,temp=10
 frotos hist -i input.jpg -o hist.png
 frotos analyze -i input.jpg
 frotos analyze -i input.jpg --json
@@ -69,7 +69,7 @@ Metrics returned for each image:
 frotos analyze -i input.jpg
 
 # Output JSON (after applying effects)
-frotos analyze -i input.jpg -e auto --json -o report.json
+frotos analyze -i input.jpg -e balance --json -o report.json
 ```
 
 ## Effects
@@ -115,7 +115,7 @@ Rotate the image clockwise by `angle` degrees.
 frotos input.jpg out.png -e rotate:angle=90
 ```
 
-### `auto`
+### `balance`
 
 Automatically normalize white balance, contrast range, and midtones. Useful before `adjust` to keep a consistent style across different photos.
 
@@ -124,8 +124,8 @@ Automatically normalize white balance, contrast range, and midtones. Useful befo
 | `strength` | `0`-`100` | `100`   | Normalization blend amount (`%`) |
 
 ```bash
-frotos input.jpg out.png -e auto
-frotos input.jpg out.png -e auto:strength=70 -e adjust:con=110,temp=10
+frotos input.jpg out.png -e balance
+frotos input.jpg out.png -e balance:strength=70 -e adjust:con=110,temp=10
 ```
 
 ### `blur`
@@ -227,7 +227,7 @@ frotos input.jpg out.png \
 # Edit a folder in parallel (4 workers)
 mkdir -p out
 find photos -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.png' \) -print0 \
-  | xargs -0 -n 1 -P 4 -I {} sh -c 'frotos edit -i "$1" -o "out/$(basename "$1")" -e auto' _ {}
+  | xargs -0 -n 1 -P 4 -I {} sh -c 'frotos edit -i "$1" -o "out/$(basename "$1")" -e balance' _ {}
 
 # Analyze a folder in parallel, drop blurry shots, and pick the top 5 with jq
 find photos -maxdepth 1 -type f -iname '*.jpg' -print0 \
@@ -239,6 +239,6 @@ find photos -maxdepth 1 -type f -iname '*.jpg' -print0 \
 
 ```bash
 mkdir -p out
-parallel --bar 'frotos edit -i {} -o out/{/} -e auto' ::: photos/*.jpg
+parallel --bar 'frotos edit -i {} -o out/{/} -e balance' ::: photos/*.jpg
 parallel 'frotos analyze -i {} --json' ::: photos/*.jpg | jq -s 'sort_by(-.score)'
 ```

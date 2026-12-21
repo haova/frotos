@@ -61,7 +61,7 @@ describe("createWorkerQueue", () => {
         const worker = makeFakeWorker();
         const queue = createWorkerQueue(worker);
 
-        const pActive = queue.run(makeImg(1), [{ type: "auto" }], { key: "init", persist: false });
+        const pActive = queue.run(makeImg(1), [{ type: "balance" }], { key: "init", persist: false });
         const pPhotoA = queue.run(makeImg(2), [{ type: "adjust", exp: 140 }], { key: "photo-a", persist: true });
         const pPhotoB = queue.run(makeImg(3), [{ type: "adjust", exp: 110 }], { key: "photo-b", persist: false });
 
@@ -117,7 +117,7 @@ describe("createWorkerQueue", () => {
         const queue = createWorkerQueue(worker);
 
         const pFail = queue.run(makeImg(1), [], { key: "a", persist: false });
-        const pNext = queue.run(makeImg(2), [{ type: "auto" }], { key: "b", persist: true });
+        const pNext = queue.run(makeImg(2), [{ type: "balance" }], { key: "b", persist: true });
 
         const boom = new Error("worker crash");
         worker.failNext(boom);

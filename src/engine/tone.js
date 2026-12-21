@@ -1,6 +1,6 @@
 import { clamp, clampRange, findPercentile, finiteNum } from "./math.js";
 
-export function applyAuto(image, strength = 100) {
+export function applyBalance(image, strength = 100) {
     const s = clampRange(finiteNum(strength, 100), 0, 100) / 100;
     if (s === 0) return image;
 

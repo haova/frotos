@@ -51,7 +51,7 @@ describe("apply general contracts", () => {
     it("is deterministic across repeated calls on identical inputs", () => {
         const src = makeImage(40, 30, (x, y) => [40 + x * 4, 60 + y * 5, 110, 255]);
         const chain = [
-            { type: "auto", strength: 80 },
+            { type: "balance", strength: 80 },
             { type: "detail", tex: 25, clar: 15 },
             { type: "adjust", exp: 110, con: 115, temp: 10, vib: 20 },
             { type: "curve", rgb: "0:0/64:48/192:208/255:255", b: "0:15/255:245" },
@@ -69,7 +69,7 @@ describe("apply general contracts", () => {
             { type: "crop", x: 10, y: 10, width: 80, height: 80 },
             { type: "scale", value: 50 },
             { type: "rotate", angle: 90 },
-            { type: "auto", strength: 100 },
+            { type: "balance", strength: 100 },
             { type: "blur", radius: 4 },
             { type: "detail", tex: 30, clar: 30 },
             { type: "grain", amount: 30, size: 25, roughness: 50, color: 20 },
@@ -103,7 +103,7 @@ describe("apply general contracts", () => {
             { type: "crop", x: 10, y: 10, width: 80, height: 80 },
             { type: "scale", value: 50 },
             { type: "rotate", angle: 90 },
-            { type: "auto", strength: 100 },
+            { type: "balance", strength: 100 },
             { type: "blur", radius: 4 },
             { type: "detail", tex: 40, clar: 40 },
             { type: "grain", amount: 30, size: 25, roughness: 50, color: 20 },
@@ -265,6 +265,44 @@ describe("scale effect", () => {
             assert.deepEqual(Array.from(out.data), Array.from(src.data));
         }
     });
+
+    it("interpolates smoothly when upscaling instead of duplicating pixel blocks", () => {
+        const src = makeImage(20, 4, (x) => {
+            const v = x * 12;
+            return [v, v, v, 255];
+        });
+        const out = apply(src, [{ type: "scale", value: 200 }]);
+        assert.equal(out.width, 40);
+        assert.equal(out.height, 8);
+        // Adjacent output pixels across a ramp must advance smoothly rather than repeating identical pairs
+        let equalPairs = 0;
+        for (let x = 2; x < out.width - 2; x += 2) {
+            if (pixelAt(out, x, 2)[0] === pixelAt(out, x + 1, 2)[0]) {
+                equalPairs++;
+            }
+        }
+        assert.equal(equalPairs, 0, `expected smooth ramp without duplicated pixel pairs, got ${equalPairs}`);
+    });
+
+    it("anti-aliases high-frequency checkerboard when downscaling", () => {
+        const src = makeCheckerboard(40, 40, 1, [0, 0, 0], [255, 255, 255]);
+        const out = apply(src, [{ type: "scale", value: 50 }]);
+        assert.equal(out.width, 20);
+        assert.equal(out.height, 20);
+        const mid = pixelAt(out, 10, 10)[0];
+        assert.ok(mid > 60 && mid < 195, `expected anti-aliased mid-tone when downscaling checkerboard, got ${mid}`);
+    });
+
+    it("premultiplies alpha during scaling to avoid dark fringe from transparent pixels", () => {
+        const src = makeImage(20, 10, (x) => (x < 10 ? [255, 255, 255, 255] : [0, 0, 0, 0]));
+        const out = apply(src, [{ type: "scale", value: 200 }]);
+        for (let x = 0; x < out.width; x++) {
+            const [r, g, b, a] = pixelAt(out, x, 5);
+            if (a > 0) {
+                assert.ok(r >= 240 && g >= 240 && b >= 240, `unexpected dark fringe at x=${x}: [${r},${g},${b},${a}]`);
+            }
+        }
+    });
 });
 
 describe("rotate effect", () => {
@@ -356,7 +394,7 @@ describe("rotate effect", () => {
     });
 });
 
-describe("auto effect", () => {
+describe("balance effect", () => {
     const lowContrastTinted = () =>
         makeImage(80, 80, (x, y) => {
             const t = (x + y) / 158;
@@ -366,7 +404,7 @@ describe("auto effect", () => {
 
     it("expands contrast range and reduces color cast spread", () => {
         const src = lowContrastTinted();
-        const out = apply(src, [{ type: "auto", strength: 100 }]);
+        const out = apply(src, [{ type: "balance", strength: 100 }]);
 
         const srcMean = meanRGB(src);
         const outMean = meanRGB(out);
@@ -375,7 +413,7 @@ describe("auto effect", () => {
 
         assert.ok(
             lumaStdDev(out) > lumaStdDev(src),
-            `expected higher contrast after auto: ${lumaStdDev(out)} vs ${lumaStdDev(src)}`
+            `expected higher contrast after balance: ${lumaStdDev(out)} vs ${lumaStdDev(src)}`
         );
         assert.ok(
             outSpread < srcSpread,
@@ -385,9 +423,9 @@ describe("auto effect", () => {
 
     it("blends according to strength (0 = unchanged, 50 = between 0 and 100)", () => {
         const src = lowContrastTinted();
-        const s0 = apply(src, [{ type: "auto", strength: 0 }]);
-        const s50 = apply(src, [{ type: "auto", strength: 50 }]);
-        const s100 = apply(src, [{ type: "auto", strength: 100 }]);
+        const s0 = apply(src, [{ type: "balance", strength: 0 }]);
+        const s50 = apply(src, [{ type: "balance", strength: 50 }]);
+        const s100 = apply(src, [{ type: "balance", strength: 100 }]);
 
         assert.deepEqual(Array.from(s0.data), Array.from(src.data));
 
@@ -397,10 +435,10 @@ describe("auto effect", () => {
         assert.ok(std50 > std0 && std50 < std100, `expected std0 < std50 < std100, got ${std0}, ${std50}, ${std100}`);
     });
 
-    it("falls back to default strength for non-numeric auto values", () => {
+    it("falls back to default strength for non-numeric balance values", () => {
         const src = lowContrastTinted();
-        const defOut = apply(src, [{ type: "auto" }]);
-        const badOut = apply(src, [{ type: "auto", strength: "abc" }]);
+        const defOut = apply(src, [{ type: "balance" }]);
+        const badOut = apply(src, [{ type: "balance", strength: "abc" }]);
         assert.deepEqual(Array.from(badOut.data), Array.from(defOut.data));
     });
 
@@ -409,7 +447,7 @@ describe("auto effect", () => {
             if (y >= 70) return [225, 210, 214, 255];
             return [110, 45, 55, 255];
         });
-        const out = apply(src, [{ type: "auto", strength: 100 }]);
+        const out = apply(src, [{ type: "balance", strength: 100 }]);
         const p = pixelAt(out, 50, 85);
         assert.ok(
             Math.abs(p[1] - p[0]) < 12 && Math.abs(p[2] - p[0]) < 12,

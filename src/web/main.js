@@ -3,7 +3,7 @@ import { drawCropStage } from "./crop-stage.js";
 import { deletePhoto, getAllPhotos, savePhoto, updatePhoto } from "./db.js";
 import { renderWideSection } from "./filmstrip.js";
 import { renderInspector } from "./inspector.js";
-import { createLayer, EXT_BY_MIME, isLayerNoop, parseEffects } from "./specs.js";
+import { createLayer, EXT_BY_MIME, formatCliCommand, isLayerNoop, parseEffects } from "./specs.js";
 import { injectTheme } from "./theme.js";
 import { renderToolPanel, syncCropInputs } from "./tool-panel.js";
 import { runInWorker } from "./worker-client.js";
@@ -19,6 +19,7 @@ document.body.appendChild(fileInput);
 
 const openBtn = document.querySelector("#open-btn");
 const exportBtn = document.querySelector("#export-btn");
+const copyCmdBtn = document.querySelector("#copy-cmd-btn");
 const effectButtons = Array.from(document.querySelectorAll("[data-effect]"));
 const wideSection = document.querySelector(".wide-section");
 const mainArea = document.querySelector(".main-area");
@@ -43,6 +44,7 @@ function getSelectedItem() {
 function updateTopbarState() {
     const item = getSelectedItem();
     if (exportBtn) exportBtn.disabled = !item;
+    if (copyCmdBtn) copyCmdBtn.disabled = !item;
     for (const btn of effectButtons) {
         const ef = btn.dataset.effect;
         btn.disabled = !item;
@@ -222,8 +224,7 @@ async function openTool(type, layerIndex = -1) {
         item.effectsList.push(createLayer(type));
         idx = item.effectsList.length - 1;
         addedDefault = true;
-        // Auto and blur have visible non-zero defaults, keep and render immediately
-        isAutoInsertedLayer = type !== "auto" && type !== "blur" && type !== "grain";
+        isAutoInsertedLayer = type !== "balance" && type !== "blur" && type !== "grain";
     } else {
         isAutoInsertedLayer = false;
     }
@@ -233,7 +234,7 @@ async function openTool(type, layerIndex = -1) {
     if (type === "curve") activeCurveChannel = "rgb";
     renderSelection();
 
-    if (addedDefault && (type === "auto" || type === "blur" || type === "grain")) {
+    if (addedDefault && (type === "balance" || type === "blur" || type === "grain")) {
         await applyPipeline(item, { persist: true });
     }
 }
@@ -245,7 +246,7 @@ async function addNewLayerOfActiveTool() {
     item.effectsList.push(createLayer(activeTool));
     activeLayerIndex = item.effectsList.length - 1;
     renderSelection();
-    if (activeTool === "auto" || activeTool === "blur" || activeTool === "grain") {
+    if (activeTool === "balance" || activeTool === "blur" || activeTool === "grain") {
         await applyPipeline(item, { persist: true });
     }
 }
@@ -433,6 +434,55 @@ exportBtn?.addEventListener("click", async () => {
     link.href = item.url;
     link.download = `${base}-edited${ext}`;
     link.click();
+});
+
+async function copyText(text) {
+    if (navigator.clipboard?.writeText) {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch {
+            // Fall back to execCommand below
+        }
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+        ok = document.execCommand("copy");
+    } finally {
+        ta.remove();
+    }
+    return ok;
+}
+
+let copyCmdResetTimer = null;
+copyCmdBtn?.addEventListener("click", async () => {
+    const item = getSelectedItem();
+    if (!item) return;
+    const cmd = formatCliCommand(item.name, item.effectsList, item.type);
+    const copied = await copyText(cmd);
+    if (!copied) {
+        window.prompt("Copy CLI command:", cmd);
+        return;
+    }
+
+    const icon = copyCmdBtn.querySelector("i");
+    copyCmdBtn.classList.add("active");
+    copyCmdBtn.title = "Copied!";
+    if (icon) icon.className = "ti ti-check";
+
+    clearTimeout(copyCmdResetTimer);
+    copyCmdResetTimer = setTimeout(() => {
+        copyCmdBtn.classList.remove("active");
+        copyCmdBtn.title = "Copy CLI command";
+        if (icon) icon.className = "ti ti-terminal-2";
+    }, 1500);
 });
 
 function refreshFilmstrip() {

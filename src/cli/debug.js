@@ -12,6 +12,60 @@ export function drawHistOverlay(ctx, imgData, offsetX = 0) {
     }
 }
 
+export function drawCropOverlay(ctx, imgData, crop, offsetX = 0, dimOutside = true) {
+    if (!crop) return;
+
+    const w = imgData.width;
+    const h = imgData.height;
+    const x = offsetX + (crop.x / 100) * w;
+    const y = (crop.y / 100) * h;
+    const cw = (crop.width / 100) * w;
+    const ch = (crop.height / 100) * h;
+    const lineWidth = Math.max(2, Math.round(Math.min(w, h) * 0.004));
+
+    ctx.save();
+    if (dimOutside && (cw < w - 1 || ch < h - 1)) {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
+        ctx.fillRect(offsetX, 0, w, y);
+        ctx.fillRect(offsetX, y + ch, w, h - (y + ch));
+        ctx.fillRect(offsetX, y, x - offsetX, ch);
+        ctx.fillRect(x + cw, y, offsetX + w - (x + cw), ch);
+    }
+
+    ctx.strokeStyle = "rgba(255, 214, 0, 0.55)";
+    ctx.lineWidth = Math.max(1, Math.round(lineWidth * 0.6));
+    for (let i = 1; i <= 2; i++) {
+        const gx = x + (cw * i) / 3;
+        const gy = y + (ch * i) / 3;
+        ctx.beginPath();
+        ctx.moveTo(gx, y);
+        ctx.lineTo(gx, y + ch);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x, gy);
+        ctx.lineTo(x + cw, gy);
+        ctx.stroke();
+    }
+
+    ctx.strokeStyle = "#ffd600";
+    ctx.lineWidth = lineWidth;
+    ctx.strokeRect(x, y, cw, ch);
+
+    if (crop.anchor) {
+        const ax = offsetX + crop.anchor.x * w;
+        const ay = crop.anchor.y * h;
+        const r = Math.max(4, Math.round(Math.min(w, h) * 0.008));
+        ctx.beginPath();
+        ctx.arc(ax, ay, r, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffd600";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(0, 0, 0, 0.8)";
+        ctx.lineWidth = Math.max(1, Math.round(r * 0.35));
+        ctx.stroke();
+    }
+    ctx.restore();
+}
+
 export function drawFaceMarkers(ctx, faces, offsetX = 0) {
     if (!Array.isArray(faces) || faces.length === 0) return;
 

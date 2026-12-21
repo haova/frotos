@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
+import { parseEffect } from "../src/cli/args.js";
 import { makeBalancedScene } from "./helpers.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -94,7 +95,7 @@ describe("frotos CLI edit/hist/compare", () => {
     it("writes valid .png, .jpg, and .webp outputs", async () => {
         for (const ext of [".png", ".jpg", ".webp"]) {
             const outPath = join(tmpDir, `format${ext}`);
-            const res = runCli(["edit", "-i", inputPng, "-o", outPath, "-e", "auto"]);
+            const res = runCli(["edit", "-i", inputPng, "-o", outPath, "-e", "balance"]);
             assert.equal(res.status, 0, `failed for ${ext}: ${res.stderr}`);
             const img = await loadImage(outPath);
             assert.equal(img.width, SRC_W);
@@ -113,14 +114,14 @@ describe("frotos CLI edit/hist/compare", () => {
 
     it("renders side-by-side compare output with and without geometry effects", async () => {
         const cmpPlain = join(tmpDir, "compare-plain.png");
-        const res1 = runCli(["compare", "-i", inputPng, "-o", cmpPlain, "-e", "auto"]);
+        const res1 = runCli(["compare", "-i", inputPng, "-o", cmpPlain, "-e", "balance"]);
         assert.equal(res1.status, 0, res1.stderr);
         const img1 = await loadImage(cmpPlain);
         assert.equal(img1.width, SRC_W * 2);
         assert.equal(img1.height, SRC_H);
 
         const cmpScaled = join(tmpDir, "compare-scaled.png");
-        const res2 = runCli(["compare", "-i", inputPng, "-o", cmpScaled, "-e", "scale:value=50", "-e", "auto"]);
+        const res2 = runCli(["compare", "-i", inputPng, "-o", cmpScaled, "-e", "scale:value=50", "-e", "balance"]);
         assert.equal(res2.status, 0, res2.stderr);
         const img2 = await loadImage(cmpScaled);
         assert.equal(img2.width, SRC_W);
@@ -147,7 +148,7 @@ describe("frotos CLI edit/hist/compare", () => {
         assert.equal(imgHist.height, 512);
 
         const cmpPos = join(tmpDir, "compare-pos.png");
-        const rCmp = runCli(["compare", inputPng, cmpPos, "-e", "auto"]);
+        const rCmp = runCli(["compare", inputPng, cmpPos, "-e", "balance"]);
         assert.equal(rCmp.status, 0, rCmp.stderr);
         const imgCmp = await loadImage(cmpPos);
         assert.equal(imgCmp.width, SRC_W * 2);
@@ -163,7 +164,7 @@ describe("frotos CLI edit/hist/compare", () => {
             "-o",
             outPath,
             "-e",
-            "auto",
+            "balance",
             "-e",
             "blur",
             "-e",
@@ -274,13 +275,60 @@ describe("frotos CLI edit/hist/compare", () => {
         assert.ok(diffRegion(cPlain, cHist, SRC_W * 2 - 70, SRC_H - 40, SRC_W * 2 - 10, SRC_H - 10) > 100);
     });
 
-    it("supports -e rotate:auto=true and -d face flags via YuNet", async () => {
+    it("parses standalone effect flags without value as true", () => {
+        assert.deepEqual(parseEffect("rotate:auto"), { type: "rotate", auto: true });
+        assert.deepEqual(parseEffect("crop:auto,ratio=4/5"), { type: "crop", auto: true, ratio: "4/5" });
+        assert.deepEqual(parseEffect("rotate:auto=false"), { type: "rotate", auto: false });
+        assert.deepEqual(parseEffect("balance"), { type: "balance" });
+    });
+
+    it("supports -e rotate:auto and -d face flags via YuNet", async () => {
         const outPath = join(tmpDir, "auto-rotate-face.png");
-        const res = runCli(["edit", "-i", inputPng, "-o", outPath, "-e", "rotate:auto=true", "-d", "hist,face"]);
+        const res = runCli(["edit", "-i", inputPng, "-o", outPath, "-e", "rotate:auto", "-d", "hist,face"]);
         assert.equal(res.status, 0, res.stderr);
         const img = await loadImage(outPath);
         assert.equal(img.width, SRC_W);
         assert.equal(img.height, SRC_H);
+    });
+
+    it("supports -e crop:auto with ratio and -d crop only when a crop was applied", async () => {
+        const outPath = join(tmpDir, "auto-crop.png");
+        const res = runCli(["edit", "-i", inputPng, "-o", outPath, "-e", "crop:auto,ratio=1/1", "-d", "crop"]);
+        assert.equal(res.status, 0, res.stderr);
+        const img = await loadImage(outPath);
+        assert.ok(Math.abs(img.width / img.height - 1) < 0.05, `expected square crop, got ${img.width}x${img.height}`);
+
+        const plainPath = join(tmpDir, "no-crop-plain.png");
+        const noCropDebugPath = join(tmpDir, "no-crop-debug.png");
+        assert.equal(runCli(["edit", "-i", inputPng, "-o", plainPath]).status, 0);
+        assert.equal(runCli(["edit", "-i", inputPng, "-o", noCropDebugPath, "-d", "crop"]).status, 0);
+        const pPlain = await readFile(plainPath);
+        const pNoCrop = await readFile(noCropDebugPath);
+        assert.equal(Buffer.compare(pPlain, pNoCrop), 0);
+
+        const cmpManualPath = join(tmpDir, "compare-manual-crop.png");
+        const resManual = runCli([
+            "compare",
+            "-i",
+            inputPng,
+            "-o",
+            cmpManualPath,
+            "-e",
+            "crop:x=10,y=10,width=50,height=50",
+            "-d",
+            "crop",
+        ]);
+        assert.equal(resManual.status, 0, resManual.stderr);
+        const imgManual = await loadImage(cmpManualPath);
+        assert.equal(imgManual.width, SRC_W + Math.round(SRC_W * 0.5));
+        assert.equal(imgManual.height, SRC_H);
+
+        const cmpCropPath = join(tmpDir, "compare-crop.png");
+        const res3 = runCli(["compare", "-i", inputPng, "-o", cmpCropPath, "-e", "crop:auto,ratio=1/1", "-d", "crop"]);
+        assert.equal(res3.status, 0, res3.stderr);
+        const img3 = await loadImage(cmpCropPath);
+        assert.ok(img3.width > SRC_W && img3.width < SRC_W * 2, `expected left uncropped + right cropped, got ${img3.width}`);
+        assert.equal(img3.height, SRC_H);
     });
 });
 

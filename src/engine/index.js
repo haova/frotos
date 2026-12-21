@@ -1,8 +1,9 @@
 import { applyCrop, applyRotate, applyScale } from "./geometry.js";
-import { applyAdjust, applyAuto, applyCurve } from "./tone.js";
+import { applyAdjust, applyBalance, applyCurve } from "./tone.js";
 import { applyBlur, applyDetail, applyGrain } from "./filters.js";
 
 export { analyze, hammingDistance } from "./analyze.js";
+export { computeAutoCrop } from "./autocrop.js";
 
 export function apply(image, effects = []) {
     let current = image;
@@ -18,8 +19,8 @@ export function apply(image, effects = []) {
             case "rotate":
                 current = applyRotate(current, effect.angle);
                 break;
-            case "auto":
-                current = applyAuto(current, effect.strength);
+            case "balance":
+                current = applyBalance(current, effect.strength);
                 break;
             case "blur":
                 current = applyBlur(current, effect.radius);

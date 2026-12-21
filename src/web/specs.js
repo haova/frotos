@@ -41,8 +41,8 @@ export const EFFECT_SPECS = {
             { label: "180°", key: "angle", value: 180 }
         ]
     },
-    auto: {
-        label: "Auto",
+    balance: {
+        label: "Balance",
         defaults: { strength: 100 },
         controls: [
             { key: "strength", label: "Strength", min: 0, max: 100, default: 100, unit: "%" }
@@ -144,7 +144,7 @@ export function isLayerNoop(layer) {
             !layer.ratio
         );
     }
-    if (layer.type === "auto") return layer.strength === 0;
+    if (layer.type === "balance") return layer.strength === 0;
     if (layer.type === "blur") return layer.radius === 0;
     if (layer.type === "grain") return layer.amount === 0;
     if (layer.type === "curve") {
@@ -176,4 +176,48 @@ export function formatLayerSummary(layer) {
     if (changed.length > 0) return changed.join(", ");
     const first = spec.controls[0];
     return `${first.key}: ${layer[first.key]}${first.unit}`;
+}
+
+function quoteShellArg(value) {
+    const str = String(value);
+    if (/^[A-Za-z0-9._/:=,-]+$/.test(str)) return str;
+    return `'${str.replace(/'/g, "'\\''")}'`;
+}
+
+export function formatEffectArg(layer) {
+    if (!layer || !EFFECT_SPECS[layer.type] || isLayerNoop(layer)) return null;
+    const spec = EFFECT_SPECS[layer.type];
+    const params = [];
+
+    if (layer.type === "curve") {
+        for (const ch of ["rgb", "r", "g", "b"]) {
+            const val = layer[ch];
+            if (val && val !== "0:0/255:255") {
+                params.push(`${ch}=${val}`);
+            }
+        }
+    } else {
+        for (const [key, defVal] of Object.entries(spec.defaults)) {
+            const val = layer[key];
+            if (val === undefined || val === null || val === "" || val === defVal) continue;
+            params.push(`${key}=${val}`);
+        }
+    }
+
+    return params.length > 0 ? `${layer.type}:${params.join(",")}` : layer.type;
+}
+
+export function formatCliCommand(name, effectsList = [], mimeType = "") {
+    const file = name || "input.png";
+    const dotIdx = file.lastIndexOf(".");
+    const base = dotIdx > 0 ? file.slice(0, dotIdx) : file;
+    const ext = EXT_BY_MIME[mimeType] || (dotIdx > 0 ? file.slice(dotIdx) : ".png");
+    const outName = `${base}-edited${ext}`;
+
+    const parts = ["frotos", "-i", quoteShellArg(file), "-o", quoteShellArg(outName)];
+    for (const layer of effectsList) {
+        const arg = formatEffectArg(layer);
+        if (arg) parts.push("-e", quoteShellArg(arg));
+    }
+    return parts.join(" ");
 }
